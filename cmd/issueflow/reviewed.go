@@ -186,3 +186,33 @@ func CheckApprovedTip(ctx context.Context, c *git.Client, branchName, approvedSH
 
 	return fmt.Errorf("%w: %q is not at the approved commit %s", ErrNotApprovedBranch, branchName, short)
 }
+
+// CloseReview closes st's review, whatever its status, and pushes it. A
+// review still in review is rejected first, with reason as the comment: a
+// close op alone would leave the status in_review, and Fold ignores a request
+// made on top of that as a duplicate. After the reject, a later `git zf review
+// request` starts the next round on every binary, old ones included.
+//
+// The caller must have synced the reviews (review.Sync) before loading st. A
+// reject wins over an approve in the fold: written from a stale in_review
+// state, it would cancel an approval the remote already holds.
+//
+// A push that fails is a warning on Err: the ops are written, and the next
+// sync sends them.
+func CloseReview(ctx context.Context, c *git.Client, st *review.State, reason string) error {
+	ops := []*review.Op{{Type: review.OpClose}}
+	if st.Status == review.StatusInReview {
+		ops = []*review.Op{{Type: review.OpReject, Round: st.Round, Comment: reason}, ops[0]}
+	}
+	for _, op := range ops {
+		if err := review.Append(ctx, c, st.Slug, op, false); err != nil {
+			return fmt.Errorf("write review ref: %w", err)
+		}
+	}
+
+	if err := review.Push(ctx, c, st.Slug); err != nil {
+		fmt.Fprintf(c.IO().Err, "warning: push review ref: %v\n", err)
+	}
+
+	return nil
+}

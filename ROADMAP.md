@@ -2,8 +2,6 @@
 
 ## Question
 
-- Are there cases during a review where using git-zf on one side and not the other can cause problems?
-
 ## Bug
 
 ### Copy/Past of log

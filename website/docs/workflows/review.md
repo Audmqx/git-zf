@@ -57,6 +57,12 @@ git zf issue close        (approved)
      reason is asked (`-m`, or `-F` for a file). When you committed on the
      branch, the command proposes to push it and prints the `git log` range
      that shows your commits.
+   - `git zf review cancel` (either side): withdraws the review without a
+     decision, for a review that will not be decided in git-zf (the reviewer
+     answered somewhere else, the branch was rewritten after the request).
+     `issue close` no longer waits for it and `review request` starts the
+     next round. A round that was still in review is recorded as
+     `changes_requested` with the comment "Canceled".
 4. **Next round.** The developer takes the reviewer's commits
    (`git pull --ff-only`), pushes fixes and runs `review request` again: the
    round counter goes up. A new round can also be requested on an approved
@@ -148,6 +154,7 @@ closing a review made with this one merges its local branch as it is.
 - [`git zf review start`](../reference/commands/git_zf_review_start.md)
 - [`git zf review approve`](../reference/commands/git_zf_review_approve.md)
 - [`git zf review reject`](../reference/commands/git_zf_review_reject.md)
+- [`git zf review cancel`](../reference/commands/git_zf_review_cancel.md)
 - [`git zf review sync`](../reference/commands/git_zf_review_sync.md)
 - [`git zf review list`](../reference/commands/git_zf_review_list.md)
 - [`git zf review status`](../reference/commands/git_zf_review_status.md)

@@ -30,6 +30,9 @@ There is one branch and no lock: the reviewer commits and pushes on the
 feature branch like the developer. git zf issue close merges it only when its
 tip is exactly the commit approved; any later commit needs a new round.
 
+A review that will not be decided here (the reviewer answered somewhere
+else) is withdrawn with git zf review cancel.
+
 Without a subcommand a menu offers these actions.
 
 ```
@@ -52,6 +55,7 @@ git zf review [flags]
 
 * [git zf](git_zf.md)	 - Git Zen workFlow: issue → branch → commit → review → close
 * [git zf review approve](git_zf_review_approve.md)	 - Approve a review — signals the branch is ready to close
+* [git zf review cancel](git_zf_review_cancel.md)	 - Withdraw a review, whatever its status
 * [git zf review fetch](git_zf_review_fetch.md)	 - Sync review refs with the remote: fetch, merge, and push the ones it lacks
 * [git zf review list](git_zf_review_list.md)	 - List all issues currently in review or approved
 * [git zf review reject](git_zf_review_reject.md)	 - Request changes on a review, with a reason

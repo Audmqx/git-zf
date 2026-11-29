@@ -46,6 +46,9 @@ There is one branch and no lock: the reviewer commits and pushes on the
 feature branch like the developer. git zf issue close merges it only when its
 tip is exactly the commit approved; any later commit needs a new round.
 
+A review that will not be decided here (the reviewer answered somewhere
+else) is withdrawn with git zf review cancel.
+
 Without a subcommand a menu offers these actions.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmdutil.RunMenu(cmd, "Review action:", menu, cmdutil.NewHuhMenuPrompter())
@@ -68,6 +71,7 @@ func (r Review) menuSubs() []*cobra.Command {
 		r.getStartCmd(),
 		r.getApproveCmd(),
 		r.getRejectCmd(),
+		r.getCancelCmd(),
 		r.getListCmd(),
 		r.getStatusCmd(),
 		r.getFetchCmd(),

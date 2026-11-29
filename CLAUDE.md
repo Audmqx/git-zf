@@ -273,14 +273,14 @@ of the issues (`git/chain_ref.go`, `git/chain_ref_sync.go`, parameterized by
   approving offline.
 - `cmd/review/*_e2e_test.go` — the commands (`request_e2e_test.go`,
   `start_e2e_test.go`, `decision_e2e_test.go` for approve and reject,
-  `sync_e2e_test.go`, `chain_e2e_test.go`).
+  `cancel_e2e_test.go`, `sync_e2e_test.go`, `chain_e2e_test.go`).
 - `cmd/issueflow/reviewed_test.go` and `cmd/issue/close_rule_a_e2e_test.go`,
   `close_remote_e2e_test.go`, `^TestClose_SignedGate` /
   `^TestClose_ReviewPreflight` in `close_e2e_test.go` — the review at close.
 
     mise exec -- go test ./internal/chain/... ./review/... -v
     mise exec -- go test ./git/... -run "TestChainRef|TestCommitSignature" -v
-    mise exec -- go test ./cmd/review/... -run "^TestReview(Request|Start|Approve|Reject|Sync)" -v
+    mise exec -- go test ./cmd/review/... -run "^TestReview(Request|Start|Approve|Reject|Cancel|Sync)" -v
     mise exec -- go test ./cmd/issueflow/... -run "TestReviewedBranch|TestApprovedCommit|TestCheckApprovedTip" -v
     mise exec -- go test ./cmd/issue/... -run "^TestClose_(RuleA|Remote|SignedGate|ReviewPreflight|Variant_)" -v
 
@@ -305,6 +305,12 @@ checks before any merge (`cmd/issue/close.go`, `close_remote.go`):
   approved → the local tip must be the approved commit
   (`issueflow.ApprovedCommit`, `CheckApprovedTip` and their sentinels), and
   with `require-signed` one approval of that commit must be verified.
+
+`review cancel` closes an open review without a decision
+(`issueflow.CloseReview`, the one place that closes a review outside a merge).
+On a round still in review it writes a reject op before the close op, never the
+close alone: `apply` ignores a request on top of `in_review` as a duplicate,
+closed or not, so the review could not be requested again.
 
 `review guard` and `review guard-commit` are hidden commands that do
 nothing: the hooks of an older `git zf init` still call them. `git zf init`

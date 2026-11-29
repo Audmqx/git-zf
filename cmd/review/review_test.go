@@ -25,7 +25,7 @@ func TestReviewRootCmd(t *testing.T) {
 	t.Run("menu lists every user-facing subcommand in workflow order", func(t *testing.T) {
 		t.Parallel()
 
-		want := []string{"request", "start", "approve", "reject", "list", "status", "fetch", "sync", "track"}
+		want := []string{"request", "start", "approve", "reject", "cancel", "list", "status", "fetch", "sync", "track"}
 
 		var got []string
 		for _, sub := range r.menuSubs() {
