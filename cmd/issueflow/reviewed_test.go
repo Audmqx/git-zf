@@ -1,7 +1,9 @@
 package issueflow
 
 import (
+	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/piprim/git-zf/branch/branchtest"
 	"github.com/piprim/git-zf/git"
 	"github.com/piprim/git-zf/review"
+	"github.com/piprim/git-zf/review/reviewtest"
 )
 
 // absentSHA is a well-formed SHA no object has.
@@ -234,5 +237,248 @@ func TestCheckApprovedTip(t *testing.T) {
 		if err := CheckApprovedTip(t.Context(), c, "nope", c2); err == nil {
 			t.Error("err = nil, want an error")
 		}
+	})
+}
+
+// closeReviewOfBranch closes the review ReviewOfBranch returns, as the branch
+// commands do, and reports whether there was one.
+func closeReviewOfBranch(ctx context.Context, c *git.Client, slug, branchName, reason string) (bool, error) {
+	st, err := ReviewOfBranch(ctx, c, slug, branchName)
+	if err != nil || st == nil {
+		return false, err
+	}
+
+	return true, CloseReview(ctx, c, st, reason)
+}
+
+func TestReviewOfBranch(t *testing.T) {
+	t.Parallel()
+
+	const (
+		slug   = "7"
+		name   = "7@feat@x"
+		reason = "Branch merged outside git-zf"
+	)
+
+	// rig returns a repo tracking name, and the commit a review covers.
+	rig := func(t *testing.T) (c *git.Client, sha string) {
+		t.Helper()
+
+		c, _ = newChainRepo(t, "")
+		branchtest.Seed(t, c, branch.Op{Branch: name}, branch.StatusInProgress)
+
+		return c, tipOf(t, c, "HEAD")
+	}
+	load := func(t *testing.T, c *git.Client) *review.State {
+		t.Helper()
+
+		st, err := review.Load(t.Context(), c, slug)
+		if err != nil || st == nil {
+			t.Fatalf("Load = %v, %v", st, err)
+		}
+
+		return st
+	}
+	add := func(t *testing.T, c *git.Client, op review.Op) {
+		t.Helper()
+
+		if err := review.Append(t.Context(), c, slug, &op, false); err != nil {
+			t.Fatalf("Append %s: %v", op.Type, err)
+		}
+	}
+
+	t.Run("in review", func(t *testing.T) {
+		t.Parallel()
+
+		c, sha := rig(t)
+		reviewtest.Seed(t, c, slug, review.StatusInReview, 1, sha)
+		closed, err := closeReviewOfBranch(t.Context(), c, slug, name, reason)
+
+		t.Run("it reports the close", func(t *testing.T) {
+			if !closed || err != nil {
+				t.Fatalf("closeReviewOfBranch = %v, %v", closed, err)
+			}
+		})
+		t.Run("the round is rejected with the reason, then closed", func(t *testing.T) {
+			st := load(t, c)
+			if !st.Closed || st.Status != review.StatusChangesRequested || st.Comment != reason {
+				t.Errorf("closed %v, status %q, comment %q", st.Closed, st.Status, st.Comment)
+			}
+		})
+
+		add(t, c, review.Op{Type: review.OpRequest, FeatureSHA: sha})
+
+		t.Run("a later request starts round 2", func(t *testing.T) {
+			st := load(t, c)
+			if st.Round != 2 || st.Status != review.StatusInReview || st.Closed {
+				t.Errorf("round %d, status %q, closed %v", st.Round, st.Status, st.Closed)
+			}
+		})
+	})
+
+	for _, status := range []string{review.StatusApproved, review.StatusChangesRequested} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+
+			c, sha := rig(t)
+			reviewtest.Seed(t, c, slug, status, 1, sha)
+			closed, err := closeReviewOfBranch(t.Context(), c, slug, name, reason)
+
+			t.Run("it reports the close", func(t *testing.T) {
+				if !closed || err != nil {
+					t.Fatalf("closeReviewOfBranch = %v, %v", closed, err)
+				}
+			})
+			t.Run("the review is closed and keeps its decision", func(t *testing.T) {
+				st := load(t, c)
+				if !st.Closed || st.Status != status || st.Comment != "" {
+					t.Errorf("closed %v, status %q, comment %q", st.Closed, st.Status, st.Comment)
+				}
+			})
+		})
+	}
+
+	t.Run("a variant of the reviewed branch", func(t *testing.T) {
+		t.Parallel()
+
+		c, sha := rig(t)
+		branchtest.Seed(t, c, branch.Op{Branch: name + "@spike"}, branch.StatusInProgress)
+		add(t, c, review.Op{Type: review.OpRequest, Branch: name, FeatureSHA: sha})
+		closed, err := closeReviewOfBranch(t.Context(), c, slug, name+"@spike", reason)
+
+		t.Run("nothing is closed", func(t *testing.T) {
+			if closed || err != nil {
+				t.Fatalf("closeReviewOfBranch = %v, %v", closed, err)
+			}
+		})
+		t.Run("the review stays open and in review", func(t *testing.T) {
+			st := load(t, c)
+			if st.Closed || st.Status != review.StatusInReview {
+				t.Errorf("closed %v, status %q", st.Closed, st.Status)
+			}
+		})
+	})
+
+	t.Run("a request that recorded no branch: the tracked branch", func(t *testing.T) {
+		t.Parallel()
+
+		c, sha := rig(t)
+		reviewtest.Seed(t, c, slug, review.StatusInReview, 1, sha)
+
+		t.Run("the review is closed", func(t *testing.T) {
+			closed, err := closeReviewOfBranch(t.Context(), c, slug, name, reason)
+			if !closed || err != nil {
+				t.Fatalf("closeReviewOfBranch = %v, %v", closed, err)
+			}
+		})
+	})
+
+	t.Run("a request that recorded no branch, another branch in progress", func(t *testing.T) {
+		t.Parallel()
+
+		c, sha := rig(t)
+		branchtest.Seed(t, c, branch.Op{Branch: name + "@spike"}, branch.StatusInProgress)
+		reviewtest.Seed(t, c, slug, review.StatusInReview, 1, sha)
+		closed, err := closeReviewOfBranch(t.Context(), c, slug, name, reason)
+
+		t.Run("nothing is closed: the reviewed branch is a guess", func(t *testing.T) {
+			if closed || err != nil {
+				t.Fatalf("closeReviewOfBranch = %v, %v", closed, err)
+			}
+		})
+		t.Run("the review stays open and in review", func(t *testing.T) {
+			st := load(t, c)
+			if st.Closed || st.Status != review.StatusInReview {
+				t.Errorf("closed %v, status %q", st.Closed, st.Status)
+			}
+		})
+	})
+
+	t.Run("a request that recorded no branch, the branches closed one after the other", func(t *testing.T) {
+		t.Parallel()
+
+		// Whatever the order: the review goes with the last branch in progress.
+		for _, order := range [][2]string{{name, name + "@spike"}, {name + "@spike", name}} {
+			t.Run(order[0]+" first", func(t *testing.T) {
+				t.Parallel()
+
+				c, sha := rig(t)
+				branchtest.Seed(t, c, branch.Op{Branch: name + "@spike"}, branch.StatusInProgress)
+				reviewtest.Seed(t, c, slug, review.StatusInReview, 1, sha)
+				end := func(branchName string) (bool, error) {
+					if err := branch.SetStatus(t.Context(), c, slug, branchName, branch.StatusClosed); err != nil {
+						t.Fatalf("SetStatus: %v", err)
+					}
+
+					return closeReviewOfBranch(t.Context(), c, slug, branchName, reason)
+				}
+				firstClosed, firstErr := end(order[0])
+				lastClosed, lastErr := end(order[1])
+
+				t.Run("the first branch leaves the review open", func(t *testing.T) {
+					if firstClosed || firstErr != nil {
+						t.Errorf("closeReviewOfBranch = %v, %v", firstClosed, firstErr)
+					}
+				})
+				t.Run("the last one closes it", func(t *testing.T) {
+					if !lastClosed || lastErr != nil {
+						t.Errorf("closeReviewOfBranch = %v, %v", lastClosed, lastErr)
+					}
+				})
+			})
+		}
+	})
+
+	t.Run("no review", func(t *testing.T) {
+		t.Parallel()
+
+		c, _ := rig(t)
+
+		t.Run("nothing is closed", func(t *testing.T) {
+			closed, err := closeReviewOfBranch(t.Context(), c, slug, name, reason)
+			if closed || err != nil {
+				t.Fatalf("closeReviewOfBranch = %v, %v", closed, err)
+			}
+		})
+	})
+
+	t.Run("a review already closed", func(t *testing.T) {
+		t.Parallel()
+
+		c, sha := rig(t)
+		reviewtest.Seed(t, c, slug, review.StatusApproved, 1, sha)
+		add(t, c, review.Op{Type: review.OpClose})
+		before, _ := c.ChainTip(t.Context(), git.ReviewRefs, slug)
+		closed, err := closeReviewOfBranch(t.Context(), c, slug, name, reason)
+
+		t.Run("nothing is closed", func(t *testing.T) {
+			if closed || err != nil {
+				t.Fatalf("closeReviewOfBranch = %v, %v", closed, err)
+			}
+		})
+		t.Run("no op is written", func(t *testing.T) {
+			if after, _ := c.ChainTip(t.Context(), git.ReviewRefs, slug); after != before || before == "" {
+				t.Errorf("chain tip %q, was %q", after, before)
+			}
+		})
+	})
+
+	t.Run("a review in the old blob format", func(t *testing.T) {
+		t.Parallel()
+
+		c, _ := newChainRepo(t, "")
+		writeLegacyBlob(t, c, slug, `{"status":"in_review","round":1}`)
+		mv := exec.CommandContext(t.Context(), "git", "-C", c.WorkingTreeRoot(), "update-ref",
+			"refs/zf/reviews/"+slug, "refs/zf/branches/"+slug)
+		if out, err := mv.CombinedOutput(); err != nil {
+			t.Fatalf("update-ref: %v\n%s", err, out)
+		}
+
+		t.Run("the error is ErrLegacyReview", func(t *testing.T) {
+			closed, err := closeReviewOfBranch(t.Context(), c, slug, name, reason)
+			if closed || !errors.Is(err, review.ErrLegacyReview) {
+				t.Fatalf("closeReviewOfBranch = %v, %v", closed, err)
+			}
+		})
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/piprim/git-zf/branch"
 	"github.com/piprim/git-zf/git"
@@ -215,4 +216,51 @@ func CloseReview(ctx context.Context, c *git.Client, st *review.State, reason st
 	}
 
 	return nil
+}
+
+// ReviewOfBranch returns the open review of slug that ends with branchName,
+// nil when there is none: no review, a closed one, or one of another branch
+// (a variant of the reviewed branch takes no review with it). A request that
+// recorded no branch names none: its review ends with the issue's last branch
+// in progress, whichever it is. The caller syncs the reviews first, then
+// closes the review with CloseReview.
+func ReviewOfBranch(ctx context.Context, c *git.Client, slug, branchName string) (*review.State, error) {
+	st, err := review.Load(ctx, c, slug)
+	if err != nil {
+		return nil, fmt.Errorf("read review ref: %w", err)
+	}
+	if st == nil || st.Closed || st.Status == "" {
+		return nil, nil //nolint:nilnil // no open review is not an error
+	}
+
+	if st.Branch != "" {
+		if st.Branch != branchName {
+			return nil, nil //nolint:nilnil // the review of another branch
+		}
+
+		return st, nil
+	}
+
+	others, err := othersInProgress(ctx, c, slug, branchName)
+	if err != nil || others {
+		return nil, err
+	}
+
+	return st, nil
+}
+
+// othersInProgress reports whether issueSlug has a branch in progress other
+// than branchName.
+func othersInProgress(ctx context.Context, c *git.Client, issueSlug, branchName string) (bool, error) {
+	st, err := branch.Load(ctx, c, issueSlug)
+	if (err == nil && st == nil) || errors.Is(err, branch.ErrLegacyBranch) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("list branches: %w", err)
+	}
+
+	rows := branch.Rows([]branch.State{*st}, branch.StatusInProgress)
+
+	return slices.ContainsFunc(rows, func(r branch.Row) bool { return r.BranchName != branchName }), nil
 }

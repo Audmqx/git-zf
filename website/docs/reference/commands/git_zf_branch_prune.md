@@ -19,6 +19,17 @@ not pushed yet. When you know it is abandoned (its author left, or you changed
 your git name or email and it is yours), --others closes those too.
 'git zf branch track' on a closed branch reopens it.
 
+A review still open on a branch marked merged or closed is closed with it,
+unless the commit it covers is not in the base (a local branch left behind
+while the work went on elsewhere). A
+round in review is recorded as "changes_requested" with the comment "Branch
+merged outside git-zf" or "Branch closed outside git-zf": a later git zf
+review request then starts a new round.
+
+A branch merged on the forge by squash or rebase is not detected as merged:
+its commits are not in the base. Record it with git zf branch close, which
+closes its review too.
+
 Use --dry-run to preview, --yes to skip the confirm prompt.
 
 ```

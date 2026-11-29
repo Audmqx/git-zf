@@ -229,7 +229,7 @@ func (b Branch) pruneTrackerCmd() *cobra.Command {
 		Long: `Discover local branches whose issue ID (regex-extracted from the branch name)
 is closed in the configured tracker, and offer per-branch reap actions
 (safe-delete / force-delete / skip). Successful reaps record the branch as
-closed.`,
+closed. A review still open on a branch recorded as closed is closed with it.`,
 	}
 
 	f := cmd.Flags()
@@ -343,14 +343,22 @@ func runPruneTracker(
 		return fmt.Errorf("decide reap: %w", err)
 	}
 
-	var slugs []string
+	var (
+		slugs []string
+		ended []endedBranch
+	)
 	updateStatus := func(ctx context.Context, name, status string) error {
 		slug := trackedByName[name].IssueSlug
 		if !slices.Contains(slugs, slug) {
 			slugs = append(slugs, slug)
 		}
 
-		return branch.SetStatus(ctx, client, slug, name, status)
+		if err := branch.SetStatus(ctx, client, slug, name, status); err != nil {
+			return err //nolint:wrapcheck // runExecuteTracker names the branch
+		}
+		ended = append(ended, endedBranch{slug, name, reasonClosedOutside, ""})
+
+		return nil
 	}
 
 	_, err = runExecuteTracker(ctx, w, pr, updateStatus, result.Candidates, decisions)
@@ -361,6 +369,8 @@ func runPruneTracker(
 			fmt.Fprintf(client.IO().Err, "warning: push branch ref: %v\n", pushErr)
 		}
 	}
+
+	closeReviews(ctx, client, ended)
 
 	if err != nil {
 		return err

@@ -63,6 +63,11 @@ git zf issue close        (approved)
      `issue close` no longer waits for it and `review request` starts the
      next round. A round that was still in review is recorded as
      `changes_requested` with the comment "Canceled".
+     A branch merged or closed outside git-zf needs no cancel:
+     `git zf branch prune` and `git zf branch close` close its review when
+     they record the branch. A branch merged on the forge by squash or
+     rebase is not detected as merged (its commits are not in the base):
+     run `git zf branch close <branch>`, which closes its review too.
 4. **Next round.** The developer takes the reviewer's commits
    (`git pull --ff-only`), pushes fixes and runs `review request` again: the
    round counter goes up. A new round can also be requested on an approved

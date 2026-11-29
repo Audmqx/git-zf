@@ -16,6 +16,10 @@ to merge an issue branch, use 'git zf issue close'.
 The branch does not have to exist in this clone, and it does not matter who
 started it. Only a branch in progress can be closed.
 
+A review still open on the branch is closed with it: a round in review is
+recorded as "changes_requested" with the comment "Branch closed outside
+git-zf", so that a later git zf review request starts a new round.
+
 To undo, check the branch out and run 'git zf branch track'.
 
 ```

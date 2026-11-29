@@ -21,6 +21,10 @@ to merge an issue branch, use 'git zf issue close'.
 The branch does not have to exist in this clone, and it does not matter who
 started it. Only a branch in progress can be closed.
 
+A review still open on the branch is closed with it: a round in review is
+recorded as "changes_requested" with the comment "Branch closed outside
+git-zf", so that a later git zf review request starts a new round.
+
 To undo, check the branch out and run 'git zf branch track'.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -67,6 +71,8 @@ func closeRecord(ctx context.Context, client *git.Client, branchName, note strin
 	if err := branch.Push(ctx, client, st.Slug); err != nil {
 		fmt.Fprintf(client.IO().Err, "warning: push branch ref: %v\n", err)
 	}
+
+	closeReviews(ctx, client, []endedBranch{{st.Slug, branchName, reasonClosedOutside, ""}})
 
 	fmt.Fprintf(client.IO().Out,
 		"Branch %q recorded as closed (started by %s).%s\n", branchName, e.Author, note)

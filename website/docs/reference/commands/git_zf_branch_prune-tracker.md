@@ -12,7 +12,7 @@ Reap branches whose tracker issue is closed
 Discover local branches whose issue ID (regex-extracted from the branch name)
 is closed in the configured tracker, and offer per-branch reap actions
 (safe-delete / force-delete / skip). Successful reaps record the branch as
-closed.
+closed. A review still open on a branch recorded as closed is closed with it.
 
 ```
 git zf branch prune-tracker [flags]

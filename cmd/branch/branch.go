@@ -308,6 +308,7 @@ type pruneResult struct {
 	// remoteErr is why the remote's branches could not be listed. When set,
 	// nothing is closed: "gone on the remote" cannot be established.
 	remoteErr error
+	base      string // the branch toMerge was found merged into
 }
 
 func (b Branch) pruneCmd() *cobra.Command {
@@ -325,6 +326,17 @@ A branch someone else started and that exists nowhere may be work they have
 not pushed yet. When you know it is abandoned (its author left, or you changed
 your git name or email and it is yours), --others closes those too.
 'git zf branch track' on a closed branch reopens it.
+
+A review still open on a branch marked merged or closed is closed with it,
+unless the commit it covers is not in the base (a local branch left behind
+while the work went on elsewhere). A
+round in review is recorded as "changes_requested" with the comment "Branch
+merged outside git-zf" or "Branch closed outside git-zf": a later git zf
+review request then starts a new round.
+
+A branch merged on the forge by squash or rebase is not detected as merged:
+its commits are not in the base. Record it with git zf branch close, which
+closes its review too.
 
 Use --dry-run to preview, --yes to skip the confirm prompt.`,
 	}
@@ -386,6 +398,7 @@ func runPrune(ctx context.Context, w io.Writer, client *git.Client, prompter Pru
 	if err != nil {
 		return err
 	}
+	result.base = base
 
 	if result.remoteErr != nil {
 		fmt.Fprintf(client.IO().Err,
@@ -509,9 +522,12 @@ func renderPruneSummary(w io.Writer, result pruneResult) {
 // and pushes them. The caller is responsible for obtaining confirmation
 // beforehand. w receives the final "Pruned: N closed, M marked merged." line.
 func executePrune(ctx context.Context, w io.Writer, client *git.Client, result pruneResult) error {
-	var slugs []string
+	var (
+		slugs []string
+		ended []endedBranch
+	)
 
-	set := func(rows []branch.Row, status string) error {
+	set := func(rows []branch.Row, status, reason, base string) error {
 		for i := range rows {
 			if err := branch.SetStatus(ctx, client, rows[i].IssueSlug, rows[i].BranchName, status); err != nil {
 				return fmt.Errorf("mark %q %s: %w", rows[i].BranchName, status, err)
@@ -519,15 +535,16 @@ func executePrune(ctx context.Context, w io.Writer, client *git.Client, result p
 			if !slices.Contains(slugs, rows[i].IssueSlug) {
 				slugs = append(slugs, rows[i].IssueSlug)
 			}
+			ended = append(ended, endedBranch{rows[i].IssueSlug, rows[i].BranchName, reason, base})
 		}
 
 		return nil
 	}
 
-	if err := set(result.toClose, branch.StatusClosed); err != nil {
+	if err := set(result.toClose, branch.StatusClosed, reasonClosedOutside, ""); err != nil {
 		return err
 	}
-	if err := set(result.toMerge, branch.StatusMerged); err != nil {
+	if err := set(result.toMerge, branch.StatusMerged, reasonMergedOutside, result.base); err != nil {
 		return err
 	}
 
@@ -536,6 +553,8 @@ func executePrune(ctx context.Context, w io.Writer, client *git.Client, result p
 			fmt.Fprintf(client.IO().Err, "warning: push branch ref: %v\n", err)
 		}
 	}
+
+	closeReviews(ctx, client, ended)
 
 	fmt.Fprintf(w, "Pruned: %d closed, %d marked merged.\n", len(result.toClose), len(result.toMerge))
 

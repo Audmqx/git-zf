@@ -307,10 +307,24 @@ checks before any merge (`cmd/issue/close.go`, `close_remote.go`):
   with `require-signed` one approval of that commit must be verified.
 
 `review cancel` closes an open review without a decision
-(`issueflow.CloseReview`, the one place that closes a review outside a merge).
+(`issueflow.CloseReview`, the one step that closes a review outside a merge).
 On a round still in review it writes a reject op before the close op, never the
 close alone: `apply` ignores a request on top of `in_review` as a duplicate,
 closed or not, so the review could not be requested again.
+
+`issueflow.ReviewOfBranch` returns the open review that ends with a branch
+that ended outside a merge: the one whose request names that branch (a
+variant takes no review with it), or, for a request that recorded no branch,
+the review of the issue once no other branch of it is in progress.
+`closeReviews` (`cmd/branch/review_close.go`) syncs the reviews once, then
+closes it with `CloseReview` for every branch `executePrune`,
+`runPruneTracker` or `closeRecord` just recorded as merged or closed; a
+failure is a warning, the branch is recorded already. A branch prune found
+merged keeps its review open when the commit the review covers is not in
+the base (`reviewLanded`: a stale local branch is "merged" too).
+
+    mise exec -- go test ./cmd/issueflow/... -run "TestReviewOfBranch" -v
+    mise exec -- go test ./cmd/branch/... -run "^TestRunCloseBranch_Review|^TestRunPrune_(ClosesReviews|DryRun_KeepsReviews|StaleBranchKeepsReview|MergedVariantOfAReviewedBranch)|^TestPruneTracker_Reviews" -v
 
 `review guard` and `review guard-commit` are hidden commands that do
 nothing: the hooks of an older `git zf init` still call them. `git zf init`

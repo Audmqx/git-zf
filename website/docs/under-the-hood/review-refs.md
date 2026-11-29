@@ -38,8 +38,8 @@ the previous action. Author and committer are the user's git identity.
 | `request` | `feature_sha`, `branch` | `git zf review request` | Starts a round. First commit of the chain on round 1. |
 | `start` | `round` | `git zf review start` | Records the reviewer. |
 | `approve` | `approved_sha`, `has_commits`, `round` | `git zf review approve` | Approves the commit `approved_sha`. |
-| `reject` | `comment`, `has_commits`, `round` | `git zf review reject`, `git zf review cancel` | Requests changes. A cancel writes one, with the comment "Canceled", on a round still in review: a request applies on top of `changes_requested`, not on top of `in_review`. |
-| `close` | none | `git zf issue close`, `git zf review cancel` | The issue was merged, or the review was withdrawn. |
+| `reject` | `comment`, `has_commits`, `round` | `git zf review reject`, `git zf review cancel`, `git zf branch prune`, `prune-tracker`, `branch close` | Requests changes. A cancel writes one, with the comment "Canceled", on a round still in review: a request applies on top of `changes_requested`, not on top of `in_review`. So do the branch commands when the branch of that round is merged or closed outside `git zf issue close`, with the comment "Branch merged outside git-zf" or "Branch closed outside git-zf". |
+| `close` | none | `git zf issue close`, `git zf review cancel`, `git zf branch prune`, `prune-tracker`, `branch close` | The issue was merged, the review was withdrawn, or its branch was recorded as merged or closed. |
 | `merge` | none | sync | Two-parent commit joining actions made on two clones. |
 
 `v` is the format version, currently 1. `at` is RFC 3339, UTC. `round` is the
