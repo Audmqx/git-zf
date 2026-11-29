@@ -117,7 +117,11 @@ func runReviewRequest(ctx context.Context, deps reviewDeps, issueSlug, featureBr
 
 	// Write and push the request op. A legacy blob is replaced only once the
 	// op is written.
-	op := &reviewpkg.Op{Type: reviewpkg.OpRequest, FeatureSHA: featureSHA.String(), Branch: featureBranch}
+	op := &reviewpkg.Op{
+		Type: reviewpkg.OpRequest, FeatureSHA: featureSHA.String(), Branch: featureBranch,
+		// The reviewer's clone may not have the setting: it travels with the request.
+		RequireSigned: deps.cfg.Review.RequireSigned,
+	}
 	write := reviewpkg.Append
 	if legacy {
 		write = reviewpkg.ReplaceLegacyWith

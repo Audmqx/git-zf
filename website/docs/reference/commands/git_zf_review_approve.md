@@ -18,9 +18,10 @@ The command fetches first and refuses when you have no local copy holding the
 submitted commit (run git zf review start), or when the remote branch holds
 commits yours lacks: the approval would not cover them.
 
-With require-signed = true under [review] in the config, the approval is a
-signed commit, and git zf issue close refuses to merge without an approval
-that git verify-commit accepts and that covers the commit being merged.
+With require-signed = true under [review] in the config, on this clone or on
+the one that requested the review, the approval is a signed commit, and git
+zf issue close refuses to merge without an approval that git verify-commit
+accepts and that covers the commit being merged.
 
 The review record is pushed (--push / --no-push skip the proposal), and when
 the issue came from a tracker a status update is proposed.

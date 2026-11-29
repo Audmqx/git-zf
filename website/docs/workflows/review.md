@@ -129,9 +129,10 @@ and reported.
 ## Signed approvals
 
 To require signed approvals, set `require-signed = true` under `[review]` in
-`.git-zf.toml`. `review approve` then signs, and `issue close` refuses to
-merge without an approval that `git verify-commit` accepts and that covers
-the commit being merged. When the close is refused, `git zf review request`
+`.git-zf.toml`. Setting it on the developer's clone is enough for the rounds
+requested after that: the request carries it, so the reviewer's `review approve` then signs, and `issue close`
+refuses to merge without an approval that `git verify-commit` accepts and
+that covers the commit being merged. When the close is refused, `git zf review request`
 starts a new round on the approved branch. The
 [review refs](../under-the-hood/review-refs.md) page says what git-zf checks
 and what it does not.

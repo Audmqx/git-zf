@@ -273,10 +273,15 @@ func recordReviewDecision(
 		op = &reviewpkg.Op{Type: reviewpkg.OpApprove, ApprovedSHA: tip, HasCommits: d.hasCommits, Round: st.Round}
 	}
 
-	// review.require-signed: the approval is signed whatever commit.gpgsign
-	// says, and the command fails when it cannot be.
-	sign := approving && deps.cfg.Review.RequireSigned
+	// review.require-signed, on this clone or on the one that requested the
+	// round: the approval is signed whatever commit.gpgsign says, and the
+	// command fails when it cannot be.
+	sign := approving && (deps.cfg.Review.RequireSigned || st.RequireSigned)
 	if err := reviewpkg.Append(ctx, c, issueSlug, op, sign); err != nil {
+		if approving && st.RequireSigned {
+			return reviewDecision{}, fmt.Errorf("write the signed approval the review request asks for: %w", err)
+		}
+
 		return reviewDecision{}, fmt.Errorf("write review ref: %w", err)
 	}
 

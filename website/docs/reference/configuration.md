@@ -142,7 +142,9 @@ require-signed = false   # true: approvals are signed, and a close needs a verif
 
 With `require-signed = true`, `review approve` signs its commit and
 `issue close` refuses to merge without an approval that `git verify-commit`
-accepts and that covers the commit being merged. See
+accepts and that covers the commit being merged. A review requested from a
+clone with the setting asks for a signed approval on the reviewer's clone
+too. See
 [review a branch](../workflows/review.md#signed-approvals).
 
 ## `[log]`

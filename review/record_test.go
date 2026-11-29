@@ -1,6 +1,7 @@
 package review
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -152,6 +153,51 @@ func TestFold(t *testing.T) {
 			t.Errorf("round 1 leaked into round 2: %+v", st)
 		}
 	})
+
+	t.Run("a request with require_signed makes the round require a signature", func(t *testing.T) {
+		t.Parallel()
+
+		r := request("r1", t0, "f1")
+		r.RequireSigned = true
+		if st := Fold("42", []Op{r}); !st.RequireSigned {
+			t.Errorf("state = %+v", st)
+		}
+	})
+
+	t.Run("a request without require_signed does not", func(t *testing.T) {
+		t.Parallel()
+
+		if st := Fold("42", []Op{req}); st.RequireSigned {
+			t.Errorf("state = %+v", st)
+		}
+	})
+
+	t.Run("the next round's request decides again", func(t *testing.T) {
+		t.Parallel()
+
+		r := request("r1", t0, "f1")
+		r.RequireSigned = true
+		st := Fold("42", []Op{r, reject("j1", t1, "no", false, "r1"), request("r2", t2, "f2", "j1")})
+		if st.Round != 2 || st.RequireSigned {
+			t.Errorf("state = %+v", st)
+		}
+	})
+
+	for name, strict := range map[string]string{
+		"of two concurrent requests the stricter wins, flag on the first":  "ra",
+		"of two concurrent requests the stricter wins, flag on the second": "rb",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ra, rb := request("ra", t0, "f1"), request("rb", t0, "f1")
+			ra.RequireSigned, rb.RequireSigned = strict == "ra", strict == "rb"
+			st := Fold("42", []Op{ra, rb, op("m", OpMerge, t1, "ra", "rb")})
+			if st.Round != 1 || !st.RequireSigned {
+				t.Errorf("state = %+v", st)
+			}
+		})
+	}
 
 	t.Run("two concurrent requests count as one round", func(t *testing.T) {
 		t.Parallel()
@@ -432,6 +478,24 @@ func TestDecodeOp(t *testing.T) {
 		}
 		if got.ID != "c1" || !slices.Equal(got.Parents, []string{"p1"}) {
 			t.Errorf("identity = %q %v", got.ID, got.Parents)
+		}
+	})
+
+	t.Run("require_signed decodes on a request", func(t *testing.T) {
+		t.Parallel()
+
+		got, ok := DecodeOp("c1", nil, []byte(`{"v":1,"type":"request","at":"2026-10-01T10:00:00Z","require_signed":true}`))
+		if !ok || !got.RequireSigned {
+			t.Errorf("op = %+v, ok = %v", got, ok)
+		}
+	})
+
+	t.Run("a request without the flag writes no require_signed key", func(t *testing.T) {
+		t.Parallel()
+
+		b, err := json.Marshal(Op{V: OpVersion, Type: OpRequest, At: t0, FeatureSHA: "f1"})
+		if err != nil || strings.Contains(string(b), "require_signed") {
+			t.Errorf("payload = %s, err = %v", b, err)
 		}
 	})
 

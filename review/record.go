@@ -49,6 +49,9 @@ type Op struct {
 	Comment     string `json:"comment,omitempty"`      // reject
 	Round       int    `json:"round,omitempty"`        // start, approve, reject: the round the op was written for
 
+	// request: the approval must be signed; absent in older ops
+	RequireSigned bool `json:"require_signed,omitempty"`
+
 	ID      string   `json:"-"`
 	Parents []string `json:"-"`
 }
@@ -103,6 +106,9 @@ type State struct {
 	Closed     bool
 	UpdatedAt  time.Time // at of the last applied op
 
+	// RequireSigned: the round's request asks for a signed approval.
+	RequireSigned bool
+
 	// Warnings lists the commits Load skipped as malformed.
 	Warnings []string
 }
@@ -154,7 +160,8 @@ func Fold(slug string, ops []Op) State {
 	return st
 }
 
-// apply applies op to st and reports whether it changed anything. An op that
+// apply applies op to st and reports whether the op applied (a duplicate
+// request does not, it only tightens RequireSigned). An op that
 // does not fit the current status is ignored: that is how concurrent actions
 // resolve the same way on every clone. A start, approve or reject whose Round
 // is set and differs from the current round was written for another round (a
@@ -170,11 +177,16 @@ func apply(st *State, op *Op) bool {
 	switch op.Type {
 	case OpRequest:
 		// A second request while in review is a duplicate (two clones
-		// requested concurrently), not a new round.
+		// requested concurrently), not a new round. The stricter of the two
+		// wins, whichever sorts first: one asking for a signed approval makes
+		// the round ask for it.
 		if st.Status == StatusInReview {
+			st.RequireSigned = st.RequireSigned || op.RequireSigned
+
 			return false
 		}
 		st.Round++
+		st.RequireSigned = op.RequireSigned
 		st.Status, st.FeatureSHA = StatusInReview, op.FeatureSHA
 		st.Branch = reviewedBranch(st.Slug, op.Branch)
 		st.Reviewer, st.Comment, st.HasCommits, st.Approvals, st.Closed = "", "", false, nil, false

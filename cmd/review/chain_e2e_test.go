@@ -624,3 +624,149 @@ func TestReviewStatus_PrintsEveryRoundFromTheChain(t *testing.T) {
 		}
 	})
 }
+
+func TestReviewRequest_RecordsRequireSigned(t *testing.T) {
+	t.Parallel()
+
+	for name, setting := range map[string]bool{
+		"the setting on: the request op carries require_signed": true,
+		"the setting off: it does not":                          false,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newReviewE2ERig(t)
+			rig.cfg.Review.RequireSigned = setting
+			bringRigToInReview(t, rig)
+
+			op := tipOp(t, rig.dir, "77")
+			if op.Type != reviewpkg.OpRequest || op.RequireSigned != setting {
+				t.Errorf("tip op = %+v, want a request with RequireSigned = %v", op, setting)
+			}
+		})
+	}
+}
+
+// unusableSigningKey configures a signing key that cannot be used: a signed
+// write fails.
+func unusableSigningKey(t *testing.T, rig *reviewE2ERig) {
+	t.Helper()
+
+	for _, kv := range [][2]string{{"gpg.format", "ssh"}, {"user.signingkey", "/nonexistent/key.pub"}} {
+		if err := rig.client.RunGitAt(t.Context(), rig.dir, "config", kv[0], kv[1]); err != nil {
+			t.Fatalf("git config %s: %v", kv[0], err)
+		}
+	}
+}
+
+func TestReviewApprove_RequestRequiresSigned(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	rig := newReviewE2ERig(t)
+	rig.cfg.Review.RequireSigned = true // the developer's clone
+	bringRigToInReview(t, rig)
+	rig.cfg.Review.RequireSigned = false // the reviewer's clone
+
+	unusableSigningKey(t, rig)
+	failErr := runReviewApprove(ctx, rig.deps(), "77")
+
+	t.Run("approve fails when the op cannot be signed", func(t *testing.T) {
+		if failErr == nil {
+			t.Fatal("approve succeeded without a usable signing key")
+		}
+	})
+
+	t.Run("the error names the review request", func(t *testing.T) {
+		if failErr == nil || !strings.Contains(failErr.Error(), "the review request asks for") {
+			t.Errorf("err = %v, want one holding %q", failErr, "the review request asks for")
+		}
+	})
+
+	t.Run("no approve op is written on failure", func(t *testing.T) {
+		st, err := reviewpkg.Load(ctx, rig.client, "77")
+		if err != nil || st == nil {
+			t.Fatalf("Load = %v, %v", st, err)
+		}
+		if st.Status != reviewpkg.StatusInReview || len(st.Approvals) != 0 {
+			t.Errorf("state = %+v", st)
+		}
+	})
+
+	gittest.SSHSigner(t, rig.dir)
+	okErr := runReviewApprove(ctx, rig.deps(), "77")
+
+	t.Run("approve succeeds with a signing key", func(t *testing.T) {
+		if okErr != nil {
+			t.Fatalf("runReviewApprove: %v", okErr)
+		}
+	})
+
+	t.Run("the approve op is signed although the reviewer's setting is off", func(t *testing.T) {
+		st, err := reviewpkg.Load(ctx, rig.client, "77")
+		if err != nil || st == nil || len(st.Approvals) != 1 {
+			t.Fatalf("Load = %+v, %v", st, err)
+		}
+		if got := reviewpkg.SignatureState(ctx, rig.client, st.Approvals[0].Commit); got != reviewpkg.SigVerified {
+			t.Errorf("SignatureState = %q", got)
+		}
+	})
+}
+
+func TestReviewReject_RequestRequiresSignedDoesNotSign(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	rig := newReviewE2ERig(t)
+	rig.cfg.Review.RequireSigned = true // the developer's clone
+	bringRigToInReview(t, rig)
+	rig.cfg.Review.RequireSigned = false // the reviewer's clone
+
+	unusableSigningKey(t, rig)
+	_, err := runReviewReject(ctx, rig.deps(), "77", "needs work")
+
+	t.Run("reject succeeds", func(t *testing.T) {
+		if err != nil {
+			t.Fatalf("runReviewReject: %v", err)
+		}
+	})
+
+	t.Run("an unsigned reject op is written", func(t *testing.T) {
+		op := tipOp(t, rig.dir, "77")
+		if op.Type != reviewpkg.OpReject {
+			t.Fatalf("tip op = %+v", op)
+		}
+		tip, rErr := rig.client.ResolveRef("refs/zf/reviews/77")
+		if rErr != nil {
+			t.Fatalf("resolve tip: %v", rErr)
+		}
+		if got := reviewpkg.SignatureState(ctx, rig.client, tip.String()); got != reviewpkg.SigNone {
+			t.Errorf("SignatureState = %q", got)
+		}
+	})
+}
+
+func TestReviewRequest_LegacyBlobCarriesRequireSigned(t *testing.T) {
+	t.Parallel()
+
+	rig := newReviewE2ERig(t)
+	writeLegacyBlob(t, rig.dir, "77")
+	rig.cfg.Review.RequireSigned = true
+
+	err := runReviewRequest(t.Context(), rig.deps(), "77", "77@feat@my-feature")
+
+	t.Run("the request succeeds", func(t *testing.T) {
+		if err != nil {
+			t.Fatalf("runReviewRequest: %v", err)
+		}
+	})
+
+	t.Run("the new chain's request op carries require_signed", func(t *testing.T) {
+		if err != nil {
+			t.Skip("no chain to read")
+		}
+		if op := tipOp(t, rig.dir, "77"); op.Type != reviewpkg.OpRequest || !op.RequireSigned {
+			t.Errorf("tip op = %+v", op)
+		}
+	})
+}

@@ -306,6 +306,15 @@ checks before any merge (`cmd/issue/close.go`, `close_remote.go`):
   (`issueflow.ApprovedCommit`, `CheckApprovedTip` and their sentinels), and
   with `require-signed` one approval of that commit must be verified.
 
+A request carries the requesting clone's `require-signed`
+(`Op.RequireSigned`, `require_signed` in op.json, absent when off) and the
+fold keeps it on the round (`State.RequireSigned`): `recordReviewDecision`
+signs an approval when the reviewer's config or the round asks for it. Of two
+concurrent requests the stricter wins, whichever sorts first. `issue close`
+reads its own clone's setting alone.
+
+    mise exec -- go test ./review/... ./cmd/review/... -run "TestFold|TestDecodeOp|RequireSigned|RequiresSigned" -v
+
 `review cancel` closes an open review without a decision
 (`issueflow.CloseReview`, the one step that closes a review outside a merge).
 On a round still in review it writes a reject op before the close op, never the

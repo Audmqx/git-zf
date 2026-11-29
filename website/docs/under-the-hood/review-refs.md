@@ -35,7 +35,7 @@ the previous action. Author and committer are the user's git identity.
 
 | `type` | Fields | Written by | Effect |
 |---|---|---|---|
-| `request` | `feature_sha`, `branch` | `git zf review request` | Starts a round. First commit of the chain on round 1. |
+| `request` | `feature_sha`, `branch`, `require_signed` | `git zf review request` | Starts a round. First commit of the chain on round 1. |
 | `start` | `round` | `git zf review start` | Records the reviewer. |
 | `approve` | `approved_sha`, `has_commits`, `round` | `git zf review approve` | Approves the commit `approved_sha`. |
 | `reject` | `comment`, `has_commits`, `round` | `git zf review reject`, `git zf review cancel`, `git zf branch prune`, `prune-tracker`, `branch close` | Requests changes. A cancel writes one, with the comment "Canceled", on a round still in review: a request applies on top of `changes_requested`, not on top of `in_review`. So do the branch commands when the branch of that round is merged or closed outside `git zf issue close`, with the comment "Branch merged outside git-zf" or "Branch closed outside git-zf". |
@@ -49,6 +49,10 @@ round the op was written for; an op without it applies to the current round.
 does not write it and ignores it. A name that is not a branch of the issue
 (`<ID>@<type>@<slug>`) is read as absent.
 
+`require_signed` is optional too: a request carries it when the clone that
+writes it has `require-signed = true`, and the approval of that round must
+then be signed. An older git-zf does not write it and ignores it.
+
 ## Reading a review
 
 The current state is the fold of all ops: a commit is applied after its
@@ -57,7 +61,7 @@ synced) are applied by `at`, then by commit ID. An op that does not fit the
 current status is ignored, which settles concurrent actions the same way on
 every clone:
 
-- two requests made at once count as one round;
+- two requests made at once count as one round (if either asks for a signed approval, the round does);
 - two approvals are both kept;
 - an approval and a rejection made at once end as changes requested;
 - two rejections keep both comments;
@@ -92,15 +96,20 @@ An op is signed when `commit.gpgsign` is true. To require it, set in
 require-signed = true
 ```
 
-The file is per clone, so each side sets it:
+The file is per clone, but the developer's setting travels with the request
+(`require_signed`), so setting it on the developer's clone is enough for the rounds requested
+after that:
 
 - on the reviewer's clone, `git zf review approve` signs the approval and
-  fails if it cannot;
+  fails if it cannot, when this clone or the one that requested the review
+  has the setting. A reviewer on an older git-zf does not read the request's
+  flag: the approval is unsigned and the close then refuses it;
 - on the developer's clone, `git zf issue close` refuses to merge unless an
   approval of the current round verifies with `git verify-commit` and its
   `approved_sha` is exactly the commit to be merged. A commit added after the
   approval is not covered: request a new round. With the flag set,
-  `git zf review request` offers an approved review for that purpose.
+  `git zf review request` offers an approved review for that purpose. The
+  close reads its own clone's setting, not the request's flag.
 
 `git zf review status` shows each approval as `verified` (with the signer git
 reports), `signed, not verified` or `unsigned`. Trust is git's own: the GPG
