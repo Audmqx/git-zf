@@ -44,15 +44,27 @@ git zf issue close        (approved)
      rebased since): it is reset to the remote branch. The message gives the
      commit it was on, which `git branch <name> <sha>` brings back;
    - a copy holding your own commits of this round, not pushed yet: it is
-     left alone.
+     left alone. When the remote branch was rewritten since (a forced push),
+     the command prints how to follow it (`git checkout -B`, or
+     `git rebase --onto` for your own commits) instead of a `git merge`,
+     which would bring back what the rewrite dropped.
 
-   Uncommitted changes stop a fast-forward or a reset before anything is
-   changed. Your identity is recorded on the ref. Review the code on the
+   The command refuses when the remote branch does not hold the commit
+   submitted: the developer has not pushed it yet, or rewrote the branch
+   after the request. For a rewrite, run `git zf review reject` (or the
+   developer runs `git zf review cancel`), then the developer requests a
+   new review. Uncommitted changes stop a fast-forward or a reset before
+   anything is changed. Your identity is recorded on the ref. Review the code on the
    branch; you may commit fixes there and push them.
 3. **Reviewer decides.**
    - `git zf review approve`: approves the commit your local branch is on,
      and the status becomes `approved`. It is refused when the remote branch
      holds commits you have not taken: pull them, look at them, approve.
+     It is refused too when the remote branch no longer holds the commit
+     submitted (reject, and the developer requests again), and when the
+     branch was rewritten after the submission: the message gives the
+     `git checkout -B` or `git rebase --onto` that follows it, never a
+     merge.
    - `git zf review reject`: the status becomes `changes_requested`. The
      reason is asked (`-m`, or `-F` for a file). When you committed on the
      branch, the command proposes to push it and prints the `git log` range

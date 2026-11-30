@@ -35,6 +35,19 @@ Copy/past a log entry detail give this ugly format (from the gt-zf repo ) :
 │ |  7 files changed, 240 insertions(+), 36 deletions(-)     
 ```
 
+### Rewritten branch not seen after a clone
+
+`issueflow.RewrittenRemote` reads the reflog of the remote-tracking ref, and `git clone` writes none for it. A position of the remote branch the clone got by cloning, not by a later fetch or push, is unknown to it. During a review, when the reviewer cloned after the developer pushed a commit on top of the submitted one and the developer then rewrites that commit with a forced push:
+
+- commit dropped: `git zf review approve` takes it for a commit of the reviewer and approves it;
+- commit amended: `review start` and `review approve` advise `git merge`, which brings the old commit back.
+
+`git zf issue close` has the same blind spot (`checkRemoteBranch`). Way to fix: read another source than the tracking ref's reflog, the local branch's own reflog is a candidate (`git checkout` of a new branch records the commit it starts from).
+
+### Wrong `git rebase --onto` base after two forced pushes
+
+When the remote branch was rewritten twice and the local branch is built on the first position, `issueflow.RewrittenRemote` returns the newest reflog entry that is under the local branch and gone from the remote, not the one closest to the local tip. The printed `git rebase --onto <remote> <old> <branch>` can then replay a commit the rewrite dropped. Shared by `review start`, `review approve` and `issue close`. Way to fix: among the matching entries, keep the one that contains the others.
+
 ## Enhancement
 
 ### TAB in the lists

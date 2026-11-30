@@ -112,6 +112,22 @@ func (r *startRig) staleCopy(t *testing.T) string {
 	return tipOf(t, r.dir, startBranch)
 }
 
+// devAmendPush amends the tip of the developer's feature branch, adding name,
+// and force-pushes it: the remote branch is rewritten and the reviewer has not
+// fetched it. It returns the new tip.
+func (r *startRig) devAmendPush(t *testing.T, name string) string {
+	t.Helper()
+
+	if err := os.WriteFile(filepath.Join(r.dev.dir, name), []byte(name+"\n"), 0o644); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+	gitIn(t, r.dev.dir, "add", name)
+	gitIn(t, r.dev.dir, "commit", "-q", "--amend", "-m", "feat: rewritten")
+	gitIn(t, r.dev.dir, "push", "-q", "--force", "origin", startBranch)
+
+	return tipOf(t, r.dev.dir, startBranch)
+}
+
 func TestReviewStart_CreatesLocalBranchFromRemote(t *testing.T) {
 	t.Parallel()
 
@@ -238,6 +254,11 @@ func TestReviewStart_SubmittedCommitNotOnRemoteRefuses(t *testing.T) {
 			t.Fatalf("err = %v, want one naming %s", err, submitted[:7])
 		}
 	})
+	t.Run("the message is the shared one", func(t *testing.T) {
+		if err == nil || !strings.Contains(err.Error(), "git zf review reject") {
+			t.Errorf("err = %v", err)
+		}
+	})
 	t.Run("the local branch is unchanged", func(t *testing.T) {
 		if got := tipOf(t, rig.dir, startBranch); got != before {
 			t.Errorf("tip = %s, want %s", got, before)
@@ -246,6 +267,50 @@ func TestReviewStart_SubmittedCommitNotOnRemoteRefuses(t *testing.T) {
 	t.Run("HEAD is unchanged", func(t *testing.T) {
 		if got := gitIn(t, rig.dir, "symbolic-ref", "--short", "HEAD"); got != "main" {
 			t.Errorf("HEAD = %q", got)
+		}
+	})
+}
+
+func TestReviewStart_RewrittenSubmittedCommitRefuses(t *testing.T) {
+	t.Parallel()
+
+	rig := newStartRig(t, nil)
+	submitted := rig.stateOf(t).FeatureSHA
+	rig.devAmendPush(t, "amended.txt")
+	err := rig.start(t)
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+
+	t.Run("start refuses and names the submitted commit", func(t *testing.T) {
+		if err == nil || !strings.Contains(msg, submitted[:7]) {
+			t.Fatalf("err = %v, want one naming %s", err, submitted[:7])
+		}
+	})
+	for _, want := range []string{
+		"has not pushed", "rewritten",
+		"git zf review reject", "git zf review cancel", "git zf review request",
+	} {
+		t.Run("the message says: "+want, func(t *testing.T) {
+			if !strings.Contains(msg, want) {
+				t.Errorf("err lacks %q: %v", want, err)
+			}
+		})
+	}
+	t.Run("the message never says to merge", func(t *testing.T) {
+		if strings.Contains(msg, "git merge") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("HEAD is unchanged", func(t *testing.T) {
+		if got := gitIn(t, rig.dir, "symbolic-ref", "--short", "HEAD"); got != "main" {
+			t.Errorf("HEAD = %q", got)
+		}
+	})
+	t.Run("no start op", func(t *testing.T) {
+		if got := rig.reviewerOf(t); got != "" {
+			t.Errorf("Reviewer = %q", got)
 		}
 	})
 }
@@ -277,6 +342,53 @@ func TestReviewStart_KeepsUnpushedReviewerCommits(t *testing.T) {
 			t.Errorf("ops = %s, want %s", got, ops)
 		}
 	})
+	t.Run("a reviewer ahead is not told of a rewrite", func(t *testing.T) {
+		if strings.Contains(rig.stdout.String(), "rewritten") {
+			t.Errorf("stdout:\n%s", rig.stdout)
+		}
+	})
+}
+
+func TestReviewStart_RewrittenAfterSubmission(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range rewriteCases {
+		t.Run(tc.label, func(t *testing.T) {
+			t.Parallel()
+
+			rig, want, _ := tc.rig(t)
+			rig.stdout.Reset()
+			before := tipOf(t, rig.dir, startBranch)
+			err := rig.start(t)
+			out := rig.stdout.String()
+
+			t.Run("start succeeds", func(t *testing.T) {
+				if err != nil {
+					t.Fatalf("runReviewStart: %v", err)
+				}
+			})
+			t.Run("the branch is left alone", func(t *testing.T) {
+				if got := tipOf(t, rig.dir, startBranch); got != before {
+					t.Errorf("tip = %s, want %s", got, before)
+				}
+			})
+			t.Run("stdout says the branch was rewritten and gives the command", func(t *testing.T) {
+				if !strings.Contains(out, "rewritten") || !strings.Contains(out, want) {
+					t.Errorf("stdout lacks \"rewritten\" or %q:\n%s", want, out)
+				}
+			})
+			t.Run("stdout shows how to see what the rewrite dropped", func(t *testing.T) {
+				if !strings.Contains(out, seeDropped) {
+					t.Errorf("stdout lacks %q:\n%s", seeDropped, out)
+				}
+			})
+			t.Run("stdout never says to merge it", func(t *testing.T) {
+				if strings.Contains(out, "git merge origin/"+startBranch) {
+					t.Errorf("stdout:\n%s", out)
+				}
+			})
+		})
+	}
 }
 
 func TestReviewStart_UnpushedReviewerCommitsAndRemoteMoved(t *testing.T) {

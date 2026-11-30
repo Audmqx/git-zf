@@ -195,9 +195,26 @@ func reviewedTip(ctx context.Context, c *git.Client, branchName, featureSHA stri
 	return tip.String()
 }
 
+// followRewritten returns the command that brings branchName to remoteRef when
+// the reflog shows remoteRef was rewritten, "" otherwise. Ask it only for a
+// local branch that diverged from remoteRef or is ahead of it: a branch
+// contained in the remote one reads as an old copy.
+func followRewritten(ctx context.Context, c *git.Client, branchName, remoteRef string) string {
+	oldRemote, own := issueflow.RewrittenRemote(ctx, c, branchName, remoteRef)
+	switch {
+	case oldRemote == "":
+		return ""
+	case own:
+		return fmt.Sprintf("git rebase --onto %s %s %s", remoteRef, short(oldRemote), branchName)
+	}
+
+	return fmt.Sprintf("git checkout -B %s %s", branchName, remoteRef)
+}
+
 // checkApprovable refuses an approval that the close would refuse: tip is ""
-// (no local branch holding the submitted commit), or the remote branch holds
-// commits the local one lacks.
+// (no local branch holding the submitted commit), the remote branch does not
+// hold the submitted commit (not pushed, or rewritten), it was rewritten
+// under the local branch, or it holds commits the local one lacks.
 func checkApprovable(ctx context.Context, c *git.Client, st *reviewpkg.State, branchName, tip string) error {
 	if tip == "" {
 		return fmt.Errorf(
@@ -208,6 +225,26 @@ func checkApprovable(ctx context.Context, c *git.Client, st *reviewpkg.State, br
 	rel, remoteRef, err := issueflow.RemoteOf(ctx, c, branchName)
 	if err != nil {
 		return err //nolint:wrapcheck // names the command
+	}
+	if rel != issueflow.RemoteNoRemote && rel != issueflow.RemoteNotPushed {
+		// Before the test below: a remote that dropped the submitted commit is
+		// behind the local branch, not diverged from it.
+		onRemote, err := c.IsAncestor(ctx, st.FeatureSHA, "refs/remotes/"+remoteRef)
+		if err != nil {
+			return err //nolint:wrapcheck // names the command
+		}
+		if !onRemote {
+			return errNotOnRemote(remoteRef, st.FeatureSHA)
+		}
+	}
+	if rel == issueflow.RemoteDiverged || rel == issueflow.RemoteLocalAhead {
+		if follow := followRewritten(ctx, c, branchName, remoteRef); follow != "" {
+			return fmt.Errorf(
+				"%s was rewritten (a forced push): merging it would bring back the commits the rewrite dropped. "+
+					"See them first, commits you pushed earlier may be among them (git log %s..%s). "+
+					"Then follow it (%s), look at the new history, and approve",
+				remoteRef, remoteRef, branchName, follow)
+		}
 	}
 	if rel == issueflow.RemoteBehind || rel == issueflow.RemoteDiverged {
 		return fmt.Errorf(

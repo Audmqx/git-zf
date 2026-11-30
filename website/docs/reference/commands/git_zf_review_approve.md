@@ -15,8 +15,12 @@ becomes "approved" and the developer can run git zf issue close, which merges
 that commit and no other.
 
 The command fetches first and refuses when you have no local copy holding the
-submitted commit (run git zf review start), or when the remote branch holds
-commits yours lacks: the approval would not cover them.
+submitted commit (run git zf review start), when the remote branch does not
+hold the submitted commit (not pushed, or rewritten by a forced push: reject
+the review and the developer requests a new one), or when the remote branch
+holds commits yours lacks: the approval would not cover them. A remote branch
+that was rewritten is never to be merged: the refusal gives the command that
+follows it.
 
 With require-signed = true under [review] in the config, on this clone or on
 the one that requested the review, the approval is a signed commit, and git

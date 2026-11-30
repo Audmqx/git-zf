@@ -296,7 +296,7 @@ checks before any merge (`cmd/issue/close.go`, `close_remote.go`):
 - `checkRemoteBranch`: after a fetch, a remote branch holding commits the
   local one lacks stops the close with `ErrRemoteMoved`, whether the user
   took them (fast-forward or merge) or not; the close is run again.
-  A diverged remote branch that was rewritten (`rewrittenRemote`, read from
+  A diverged remote branch that was rewritten (`issueflow.RewrittenRemote`, read from
   the reflog of the tracking ref with `git.Client.RefLog`) is never merged:
   the close stops without a question and prints the command to follow it
   (`TestClose_Remote_Rewr`).
@@ -314,6 +314,19 @@ concurrent requests the stricter wins, whichever sorts first. `issue close`
 reads its own clone's setting alone.
 
     mise exec -- go test ./review/... ./cmd/review/... -run "TestFold|TestDecodeOp|RequireSigned|RequiresSigned" -v
+
+A forced push of the reviewed branch during a round: `errNotOnRemote`
+(`cmd/review/start.go`) is the one refusal of `startNeed` and
+`checkApprovable` when the remote branch does not hold `FeatureSHA` (not
+pushed, or rewritten; a remote that dropped it is *behind* the reviewer's
+copy, so the check runs before the behind/diverged test). When it still holds
+it, `followRewritten` (`issueflow.RewrittenRemote`) replaces the `git merge`
+advice of `bringLocal` and `checkApprovable` by `git checkout -B` or `git
+rebase --onto`. It is asked only for a local branch diverged from the remote
+one or ahead of it (`needWarnDiverged`, `needAhead`): a branch contained in
+the remote one reads as an old copy.
+
+    mise exec -- go test ./cmd/review/... -run "Rewritten" -v
 
 `review cancel` closes an open review without a decision
 (`issueflow.CloseReview`, the one step that closes a review outside a merge).

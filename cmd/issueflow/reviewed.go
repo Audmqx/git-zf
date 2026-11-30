@@ -100,6 +100,43 @@ func RemoteOf(ctx context.Context, c *git.Client, branchName string) (rel Remote
 	return RemoteDiverged, remoteRef, nil
 }
 
+// maxRefLog bounds the reflog entries RewrittenRemote looks at.
+const maxRefLog = 50
+
+// RewrittenRemote tells a remote branch that was rewritten (a forced push)
+// from one that only gained commits, for a local branch that diverged from
+// it. It reads the reflog of the remote-tracking ref, so it knows only what
+// this clone fetched or pushed. oldRemote is "" when nothing shows a rewrite;
+// otherwise it is a position the remote branch once had and no longer
+// contains, and own says whether the local branch holds commits on top of it
+// (false: the local branch is an old copy, nothing in it is the user's alone).
+func RewrittenRemote(ctx context.Context, c *git.Client, name, remoteRef string) (oldRemote string, own bool) {
+	local, remote := "refs/heads/"+name, "refs/remotes/"+remoteRef
+	// ponytail: up to three git processes per entry; batch with rev-list if a
+	// tracking ref's reflog ever gets long enough to matter.
+	entries := c.RefLog(ctx, remote)
+	entries = entries[:min(len(entries), maxRefLog)]
+
+	// The local branch is contained in an old position: an old copy. It is
+	// not contained in the remote branch, so that position is gone from it.
+	for _, old := range entries {
+		if in, _ := c.IsAncestor(ctx, local, old); in {
+			return old, false
+		}
+	}
+	// The local branch is built on an old position the remote no longer holds.
+	for _, old := range entries {
+		if kept, _ := c.IsAncestor(ctx, old, remote); kept {
+			continue
+		}
+		if under, _ := c.IsAncestor(ctx, old, local); under {
+			return old, true
+		}
+	}
+
+	return "", false
+}
+
 // What rule A refuses. The errors returned wrap these with the message the
 // user reads.
 var (
