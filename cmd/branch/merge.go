@@ -125,6 +125,11 @@ func fetchForMerge(ctx context.Context, c *git.Client) error {
 	if err := c.FetchQuiet(ctx); err != nil {
 		return fmt.Errorf("%w: %w", ErrRemoteUnreachable, err)
 	}
+	// The branch chains too: the name of a branch tracked under a free name
+	// does not say it is an issue branch, only its record does.
+	if err := branchpkg.FetchQuiet(ctx, c); err != nil {
+		return fmt.Errorf("%w: %w", ErrRemoteUnreachable, err)
+	}
 
 	return nil
 }
@@ -182,12 +187,24 @@ func mergeFetched(ctx context.Context, d mergeDeps, prompter MergePrompter, targ
 	// SAFETY: refuse issue-branch sources — merging one here would bypass the
 	// review check, sub-task guard, and tracker update that issue close
 	// runs. The gate is branch.Parse, so it also catches remote-only issue
-	// branches git-zf does not track here.
+	// branches git-zf does not track here; then the chains, for a branch
+	// tracked in progress under a free name.
 	if parsed, perr := branchpkg.Parse(source.Name); perr == nil {
 		fmt.Fprintf(d.client.IO().Out,
 			"%q is an issue branch (%s). Use \"git zf issue close\" to merge it safely —\n"+
 				"that runs the review check, the sub-task guard, and the tracker update.\n",
 			source.Name, parsed.IssueID())
+
+		return nil
+	}
+	if st, e, ferr := branchpkg.Find(ctx, d.client, source.Name); ferr != nil {
+		// Not merged on a guess: the records are what says it is not an issue branch.
+		return fmt.Errorf("read the branch records: %w", ferr)
+	} else if e != nil && e.Status == branchpkg.StatusInProgress {
+		fmt.Fprintf(d.client.IO().Out,
+			"%q is tracked for issue %s. Use \"git zf issue close\" to merge it safely —\n"+
+				"that runs the review check, the sub-task guard, and the tracker update.\n",
+			source.Name, st.Slug)
 
 		return nil
 	}

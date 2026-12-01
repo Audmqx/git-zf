@@ -498,3 +498,38 @@ func TestPush_NamesTheBlobAnOlderBinaryPushed(t *testing.T) {
 		}
 	})
 }
+
+func TestFind_PlainName(t *testing.T) {
+	c := newRepo(t, "alice", "")
+	ctx := t.Context()
+
+	mustStart(t, c, "A1", Op{Branch: "spike", BranchType: "feat"})
+	if err := SetStatus(ctx, c, "A1", "spike", StatusMerged); err != nil {
+		t.Fatalf("SetStatus: %v", err)
+	}
+	mustStart(t, c, "B2", Op{Branch: "spike", BranchType: "fix"})
+	mustStart(t, c, "X7", Op{Branch: "feat/login", BranchType: "feat"})
+
+	t.Run("a plain name is found on the chain that records it", func(t *testing.T) {
+		st, e, err := Find(ctx, c, "feat/login")
+		if err != nil || st == nil || e == nil || st.Slug != "X7" || e.Status != StatusInProgress {
+			t.Errorf("Find = %+v, %+v, %v", st, e, err)
+		}
+	})
+	t.Run("of two chains recording the name, the one in progress wins", func(t *testing.T) {
+		st, e, err := Find(ctx, c, "spike")
+		if err != nil || st == nil || e == nil || st.Slug != "B2" || e.Type != "fix" {
+			t.Errorf("Find = %+v, %+v, %v", st, e, err)
+		}
+	})
+	t.Run("a plain name no chain records is not tracked", func(t *testing.T) {
+		if st, e, err := Find(ctx, c, "nope"); st != nil || e != nil || err != nil {
+			t.Errorf("Find = %+v, %+v, %v", st, e, err)
+		}
+	})
+	t.Run("a git-zf name is still looked up on its own chain only", func(t *testing.T) {
+		if st, e, err := Find(ctx, c, "X7@feat@other"); st != nil || e != nil || err != nil {
+			t.Errorf("Find = %+v, %+v, %v", st, e, err)
+		}
+	})
+}

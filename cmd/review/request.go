@@ -75,7 +75,8 @@ func runReviewRequestInteractive(ctx context.Context, deps reviewDeps, prompter 
 		return nil
 	}
 
-	picked, err := prompter.PickBranch(ctx, "Select branch to submit for review:", submittable, currentIssueSlug(deps.client))
+	picked, err := prompter.PickBranch(
+		ctx, "Select branch to submit for review:", submittable, currentIssueSlug(ctx, deps.client))
 	if err != nil {
 		return fmt.Errorf("branch picker: %w", err)
 	}

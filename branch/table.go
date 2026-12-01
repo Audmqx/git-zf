@@ -10,7 +10,8 @@ import (
 
 // TableRows is one Row per local branch in name order, then one per branch
 // that exists only on remote (the name the caller got from c.Remote(); ""
-// skips them). A tracked branch carries its record, a plain one is Plain.
+// skips them). A tracked branch carries its record (the one Bound gives its
+// name), a plain one is Plain.
 // Last come the records in progress whose branch is nowhere in this clone
 // (NoBranch), newest first: the home screen counts them, and they are
 // abandoned from here. A merged or closed one gives no row. Nothing is
@@ -25,7 +26,9 @@ func TableRows(ctx context.Context, c *git.Client, remote string) ([]Row, error)
 	}
 	byName := map[string]Row{}
 	for _, r := range Rows(states, StatusAll) {
-		if _, dup := byName[r.BranchName]; !dup {
+		// One record per name, the one Bound gives: a plain name merged once
+		// has none.
+		if st, _ := Bound(states, r.BranchName); st != nil && st.Slug == r.IssueSlug {
 			byName[r.BranchName] = r
 		}
 	}

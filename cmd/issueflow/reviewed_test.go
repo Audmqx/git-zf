@@ -113,6 +113,15 @@ func TestReviewedBranch(t *testing.T) {
 		}
 	})
 
+	t.Run("a recorded plain branch wins", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := ReviewedBranch(t.Context(), c, &review.State{Slug: "7", Branch: "feat/login"})
+		if err != nil || got != "feat/login" {
+			t.Errorf("ReviewedBranch = %q, %v; want feat/login", got, err)
+		}
+	})
+
 	t.Run("no recorded branch: the issue's tracked branch", func(t *testing.T) {
 		t.Parallel()
 

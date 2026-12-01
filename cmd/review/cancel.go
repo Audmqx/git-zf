@@ -47,7 +47,7 @@ func runReviewCancelInteractive(ctx context.Context, deps reviewDeps, prompter R
 		return nil
 	}
 
-	picked, err := prompter.PickBranch(ctx, "Select review to cancel:", branches, currentIssueSlug(deps.client))
+	picked, err := prompter.PickBranch(ctx, "Select review to cancel:", branches, currentIssueSlug(ctx, deps.client))
 	if err != nil {
 		return fmt.Errorf("branch picker: %w", err)
 	}

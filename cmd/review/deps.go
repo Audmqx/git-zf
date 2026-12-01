@@ -347,8 +347,9 @@ func proposeReviewPush(ctx context.Context, deps reviewDeps, branch string) erro
 }
 
 // currentIssueSlug returns the IssueID of the current git branch, or "" if it
-// cannot be determined (42@feat@title → "42").
-func currentIssueSlug(client *git.Client) string {
+// cannot be determined (42@feat@title → "42"). A branch with a free name gives
+// the issue it is tracked in progress for.
+func currentIssueSlug(ctx context.Context, client *git.Client) string {
 	name, err := client.CurrentBranch()
 	if err != nil || name == "" {
 		return ""
@@ -356,6 +357,9 @@ func currentIssueSlug(client *git.Client) string {
 	// "<issueSlug>@<type>@<slug>[@<variant>]"
 	if b, err := branch.Parse(name); err == nil {
 		return b.IssueID()
+	}
+	if st, e, err := branch.Find(ctx, client, name); err == nil && e != nil && e.Status == branch.StatusInProgress {
+		return st.Slug
 	}
 	return ""
 }

@@ -63,16 +63,22 @@ func TestWorktreePath(t *testing.T) {
 func TestResolveParentSlug(t *testing.T) {
 	t.Parallel()
 
+	c, _ := newChainRepo(t, "")
+	branchtest.SeedAs(t, c, "L1", branch.Op{Branch: "feat/login", BranchType: "feat"}, branch.StatusInProgress)
+	branchtest.SeedAs(t, c, "OLD", branch.Op{Branch: "spike", BranchType: "feat"}, branch.StatusClosed)
+
 	for base, want := range map[string]string{
 		"7@feat@big-thing":    "7",
 		"7@feat@big-thing@v2": "7",
 		"main":                "",
 		"7@review":            "",
+		"feat/login":          "L1", // a free name tracked in progress
+		"spike":               "",   // a free name whose record is closed
 	} {
 		t.Run("base "+base, func(t *testing.T) {
 			t.Parallel()
 
-			if got := resolveParentSlug(base); got != want {
+			if got := resolveParentSlug(t.Context(), c, base); got != want {
 				t.Errorf("resolveParentSlug(%q) = %q, want %q", base, got, want)
 			}
 		})

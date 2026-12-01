@@ -422,6 +422,16 @@ func TestFold(t *testing.T) {
 		{"a revision expression is ignored", "42@feat@thing^", ""},
 		{"a name with a space is ignored", "42@feat@a b", ""},
 		{"a name with a range is ignored", "42@feat@a..b", ""},
+		{"a plain branch name is kept", "feat/login", "feat/login"},
+		{"a plain name with a leading ID is kept", "42-login", "42-login"},
+		{"a plain name with a reflog expression is ignored", "login@{1}", ""},
+		{"a plain name with a range is ignored", "a..b", ""},
+		{"a plain name with a control character is ignored", "feat/\x1blogin", ""},
+		{"HEAD is not a branch", "HEAD", ""},
+		{"@ is not a branch", "@", ""},
+		{"a leading slash is ignored", "/login", ""},
+		{"a trailing slash is ignored", "feat/", ""},
+		{"an empty path segment is ignored", "feat//login", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

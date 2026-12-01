@@ -249,14 +249,28 @@ issues and reviews (`git.BranchRefs`) and are tested at the same levels:
 
 Seed a tracked branch in a test with `branchtest.Seed` (never by writing refs by
 hand); `branchtest.Amend` fills the parent, tracker type or issue ID of a branch
-a rig already seeded. A git client caches its remote name: add the remote
-before the first seed.
+a rig already seeded; `branchtest.SeedAs` seeds a branch whose name does not
+hold its slug (a plain branch tracked under its own name). A git client caches
+its remote name: add the remote before the first seed.
+
+`branch.Bound` (`branch/record.go`, `TestBound`) is the one rule for the
+record that binds a branch name: an entry in progress first, whichever chain
+holds it; else the first entry, except that a merged entry never binds a name
+that is not a git-zf branch name (`spike` is used again). `branch.Find` reads a
+git-zf name on the chain of its issue and gives any other name to `List` then
+`Bound`; `TableRows` and the home screen's `branchIssue` go through `Bound`
+too. A reader of "the issue of this plain branch" calls one of those, never
+its own scan.
+
+    mise exec -- go test ./branch/... -run "TestBound|TestFind_PlainName|TestTableRows_PlainNames" -v
+    mise exec -- go test ./cmd/ -run "^TestBranchIssue" -v
 
 When adding a branch op type, add its constant and its case in `apply`
 (`branch/record.go`) with a table case in `TestFold`. Unknown types must keep
 being skipped. A command that offers a choice of in-progress branches calls
-`branch.Fetch` first; `commit` never does, and finds its branch with
-`branch.Find`.
+`branch.Fetch` first; `commit` never does: its hint reads the name of a
+git-zf branch, and `branch.Find` for a free name, which gives a hint only when
+tracked in progress (`issueHintFromClient`, `plainBranchState`).
 
 ### Testing the review chains
 
@@ -327,6 +341,19 @@ one or ahead of it (`needWarnDiverged`, `needAhead`): a branch contained in
 the remote one reads as an old copy.
 
     mise exec -- go test ./cmd/review/... -run "Rewritten" -v
+
+A request may name a branch tracked under a free name: `reviewedBranch`
+(`review/record.go`) keeps any ref-safe name that is not a git-zf branch name
+of another issue (`HEAD`, `@`, an empty path segment are refused). An older
+binary reads such a request as naming no branch and falls back to the issue's
+tracked one. `issue close` needs nothing for such a branch (its candidates and
+its gate come from the chains); `branch merge` refuses one tracked in progress
+(`fetchForMerge` fetches the branch chains for that: the name does not say it)
+and `PullRequestDraftFor` prefills from its record only then; a sub-issue
+started from one records it as its parent (`resolveParentSlug`).
+
+    mise exec -- go test ./cmd/issue/... -run "^TestClose_PlainNamedBranch" -v
+    mise exec -- go test ./cmd/branch/... -run "^TestRunMerge_RefusesIssueBranchSource|^TestPullRequestDraftFor" -v
 
 `review cancel` closes an open review without a decision
 (`issueflow.CloseReview`, the one step that closes a review outside a merge).
@@ -485,12 +512,23 @@ remote-only row deletes the branch on the remote after
 `git.Client.Fetch` prunes (`git/merge.go`): the tracking ref of a branch deleted on
 the remote goes, and a negative refspec keeps `--prune` off the chains'
 tracking refs (`refs/remotes/<remote>/zf/*`, `TestFetchQuiet`).
-`trackPlain` (`cmd/branch/track.go`) renames a
-free-named branch to `<id>@<type>@<slug>` after the `branch new` form.
+`issueflow.TrackPlain` (`cmd/issueflow/track.go`) renames a
+free-named branch to `<id>@<type>@<slug>` after the `branch new` form, except
+one that is on the remote: it keeps its name and is recorded under it (a
+rename would leave the old name there; it asks the remote by exact name with
+`LsRemoteBranches`; when the remote does not answer, a branch with a
+remote-tracking ref is tracked in place and any other is refused: `onRemote`). The form opens with the leading issue
+ID of the name (`issueflow.ExtractIssueID`), and an ID holding `/`, `@` or a
+space is refused before anything is written. A name already bound opens no
+form (in progress: nothing; closed: reopened). `review track` calls it for the
+current branch when stdin is a terminal (`runTrack` with a nil prompter keeps
+the naming error). A detached HEAD (the branch name `HEAD`) is refused by both
+before anything is asked (`TestReviewTrack_DetachedHead`).
 
     mise exec -- go test ./branch/... -run "TestTableRows" -v
     mise exec -- go test ./tui/... -run "TestBranchTable_|TestRelativeTime" -v
     mise exec -- go test ./cmd/branch/... -run "^TestMenuEntriesFor|^TestKeyActions|^TestOffersKey|^TestRunBranchAction|^TestRunMenu|^TestRunKey|^TestRunBranchTable_|^TestTrackPlain" -v
+    mise exec -- go test ./cmd/review/... -run "^TestReviewTrack_(PlainBranch|DetachedHead)" -v
     mise exec -- go test ./cmd/issue/... -run "^TestClose_ByBranchName" -v
     mise exec -- go test ./cmd/log/... -run "TestRunLog_Branch|TestWithoutAllRefs" -v
 

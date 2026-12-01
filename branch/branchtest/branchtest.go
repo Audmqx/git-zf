@@ -28,7 +28,18 @@ func Seed(t testing.TB, c *git.Client, op branch.Op, status string) {
 		op.BranchType = b.Type()
 	}
 
-	if err := branch.Start(t.Context(), c, b.IssueID(), &op); err != nil {
+	SeedAs(t, c, b.IssueID(), op, status)
+}
+
+// SeedAs is Seed for a branch whose name does not hold its issue slug (a
+// plain branch tracked under its own name): slug is given, and op.BranchType
+// is recorded as it is.
+//
+//nolint:gocritic // op by value, as Seed: a literal at every call
+func SeedAs(t testing.TB, c *git.Client, slug string, op branch.Op, status string) {
+	t.Helper()
+
+	if err := branch.Start(t.Context(), c, slug, &op); err != nil {
 		t.Fatalf("seed branch %q: %v", op.Branch, err)
 	}
 
@@ -36,7 +47,7 @@ func Seed(t testing.TB, c *git.Client, op branch.Op, status string) {
 		return
 	}
 
-	if err := branch.SetStatus(t.Context(), c, b.IssueID(), op.Branch, status); err != nil {
+	if err := branch.SetStatus(t.Context(), c, slug, op.Branch, status); err != nil {
 		t.Fatalf("seed branch %q as %s: %v", op.Branch, status, err)
 	}
 }

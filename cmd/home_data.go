@@ -105,16 +105,14 @@ func gatherHome(ctx context.Context, c *git.Client, prog string) (data tui.HomeD
 }
 
 // branchIssue returns the issue slug of the branch called head and the branch
-// chain that tracks it; "" and nil for an untracked branch, whose name is no
-// slug.
+// chain that tracks it (branchpkg.Bound); "" and nil for an untracked branch,
+// whose name is no slug.
 func branchIssue(head string, states []branchpkg.State) (slug string, state *branchpkg.State) {
 	if head == "" {
 		return "", nil
 	}
-	for i := range states {
-		if st := &states[i]; st.Entry(head) != nil {
-			return st.Slug, st
-		}
+	if st, _ := branchpkg.Bound(states, head); st != nil {
+		return st.Slug, st
 	}
 
 	return "", nil

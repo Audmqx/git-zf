@@ -201,6 +201,32 @@ func Rows(states []State, status string) []Row {
 	return rows
 }
 
+// Bound returns the state and the entry that bind the branch called name: the
+// record a branch of that name is the branch of. An entry in progress wins,
+// whichever chain comes first. Otherwise it is the first entry of that name,
+// except that a merged record leaves a free name free: a name that is not a
+// git-zf branch name (spike, hotfix) is used again, so a merged entry of it is
+// skipped. Both are nil when no record binds the name.
+func Bound(states []State, name string) (*State, *Entry) {
+	_, err := Parse(name)
+	plain := err != nil
+
+	var st *State
+	var entry *Entry
+	for i := range states {
+		e := states[i].Entry(name)
+		switch {
+		case e == nil:
+		case e.Status == StatusInProgress:
+			return &states[i], e
+		case entry == nil && (!plain || e.Status != StatusMerged):
+			st, entry = &states[i], e
+		}
+	}
+
+	return st, entry
+}
+
 // TitleFromName derives a readable title from a branch name's slug segment:
 // "42@feat@add-login" gives "add login". A name that is not a git-zf branch
 // name gives the whole name with "-" and "_" as spaces.

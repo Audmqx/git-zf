@@ -331,3 +331,47 @@ func TestTitleFromName_PlainName(t *testing.T) {
 		}
 	})
 }
+
+func TestBound(t *testing.T) {
+	t.Parallel()
+
+	entry := func(name, status string) Entry { return Entry{Name: name, Status: status} }
+	states := []State{
+		{Slug: "A1", Entries: []Entry{
+			entry("spike", StatusMerged), entry("shut", StatusClosed),
+			entry("done", StatusMerged), entry("9@feat@x", StatusMerged),
+		}},
+		{Slug: "B2", Entries: []Entry{entry("spike", StatusInProgress)}},
+		{Slug: "C3", Entries: []Entry{entry("done2", StatusMerged)}},
+		{Slug: "D4", Entries: []Entry{entry("done2", StatusClosed)}},
+		{Slug: "E5", Entries: []Entry{entry("back", StatusClosed), entry("7@feat@y", StatusMerged)}},
+		{Slug: "F6", Entries: []Entry{entry("back", StatusInProgress), entry("7@feat@y", StatusInProgress)}},
+	}
+
+	for _, tc := range []struct{ name, branch, wantSlug, wantStatus string }{
+		{"the record in progress wins over an earlier merged one", "spike", "B2", StatusInProgress},
+		{"a closed record binds a plain name", "shut", "A1", StatusClosed},
+		{"the record in progress wins over an earlier closed one", "back", "F6", StatusInProgress},
+		{"the record in progress wins for a git-zf name too", "7@feat@y", "F6", StatusInProgress},
+		{"a merged record leaves a plain name free", "done", "", ""},
+		{"an earlier merged record does not hide a later closed one", "done2", "D4", StatusClosed},
+		{"a merged record keeps a git-zf name", "9@feat@x", "A1", StatusMerged},
+		{"a name no chain records", "nope", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			st, e := Bound(states, tc.branch)
+			if tc.wantSlug == "" {
+				if st != nil || e != nil {
+					t.Errorf("Bound = %+v, %+v; want none", st, e)
+				}
+
+				return
+			}
+			if st == nil || e == nil || st.Slug != tc.wantSlug || e.Status != tc.wantStatus {
+				t.Errorf("Bound = %+v, %+v; want %s %s", st, e, tc.wantSlug, tc.wantStatus)
+			}
+		})
+	}
+}

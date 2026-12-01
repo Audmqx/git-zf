@@ -899,7 +899,7 @@ func TestTrack_Developer_RegistersUnknownBranch(t *testing.T) {
 		t.Fatalf("checkout: %v", err)
 	}
 
-	err := runTrack(ctx, rig.deps())
+	err := runTrack(ctx, rig.deps(), nil)
 
 	t.Run("no error", func(t *testing.T) {
 		if err != nil {
@@ -942,7 +942,7 @@ func TestTrack_Developer_IdempotentWhenAlreadyTracked(t *testing.T) {
 		t.Fatalf("checkout: %v", err)
 	}
 
-	err := runTrack(ctx, rig.deps())
+	err := runTrack(ctx, rig.deps(), nil)
 
 	t.Run("no error on duplicate", func(t *testing.T) {
 		if err != nil {
@@ -968,7 +968,7 @@ func TestTrack_Developer_ErrorOnUnrecognizedBranch(t *testing.T) {
 		t.Fatalf("checkout: %v", err)
 	}
 
-	err := runTrack(ctx, rig.deps())
+	err := runTrack(ctx, rig.deps(), nil)
 
 	t.Run("returns error", func(t *testing.T) {
 		if err == nil {

@@ -63,6 +63,37 @@ func TestIssueHintFromClient_ChainLookup(t *testing.T) {
 		}
 	})
 
+	t.Run("a plain-named branch tracked in progress hints its issue", func(t *testing.T) {
+		c := newClient(t, "feat/login")
+		branchtest.SeedAs(t, c, "L1",
+			branch.Op{Branch: "feat/login", BranchType: "feat", Title: "Login"}, branch.StatusInProgress)
+
+		hint := issueHintFromClient(t.Context(), c)
+		if hint.IssueID != "L1" || hint.BranchType != "feat" || hint.IssueSubject != "Login" {
+			t.Errorf("hint = %+v", hint)
+		}
+	})
+
+	t.Run("a plain branch reusing the name of a merged record hints nothing", func(t *testing.T) {
+		c := newClient(t, "feat/login")
+		branchtest.SeedAs(t, c, "L1",
+			branch.Op{Branch: "feat/login", BranchType: "feat", Title: "Login"}, branch.StatusMerged)
+
+		if hint := issueHintFromClient(t.Context(), c); hint.IssueID != "" || hint.BranchType != "" || hint.IssueSubject != "" {
+			t.Errorf("hint = %+v", hint)
+		}
+	})
+
+	t.Run("a plain branch whose record is closed hints nothing", func(t *testing.T) {
+		c := newClient(t, "feat/login")
+		branchtest.SeedAs(t, c, "L1",
+			branch.Op{Branch: "feat/login", BranchType: "feat", Title: "Login"}, branch.StatusClosed)
+
+		if hint := issueHintFromClient(t.Context(), c); hint.IssueID != "" {
+			t.Errorf("hint = %+v", hint)
+		}
+	})
+
 	t.Run("a chain that cannot be read keeps the slug and no title", func(t *testing.T) {
 		c := newClient(t, name)
 		// A ref in the old blob format cannot be loaded.

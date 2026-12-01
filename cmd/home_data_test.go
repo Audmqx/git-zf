@@ -429,3 +429,37 @@ func TestRefreshHome(t *testing.T) {
 		}
 	})
 }
+
+func TestBranchIssue(t *testing.T) {
+	t.Parallel()
+
+	entry := func(name, status string) branchpkg.Entry { return branchpkg.Entry{Name: name, Status: status} }
+	states := []branchpkg.State{
+		{Slug: "A1", Entries: []branchpkg.Entry{
+			entry("spike", branchpkg.StatusMerged), entry("done", branchpkg.StatusMerged),
+		}},
+		{Slug: "B2", Entries: []branchpkg.Entry{entry("spike", branchpkg.StatusInProgress)}},
+	}
+
+	t.Run("the chain in progress, not the first that records the name", func(t *testing.T) {
+		t.Parallel()
+
+		if slug, st := branchIssue("spike", states); slug != "B2" || st != &states[1] {
+			t.Errorf("branchIssue = %q, %+v", slug, st)
+		}
+	})
+	t.Run("a merged plain name is no issue's", func(t *testing.T) {
+		t.Parallel()
+
+		if slug, st := branchIssue("done", states); slug != "" || st != nil {
+			t.Errorf("branchIssue = %q, %+v", slug, st)
+		}
+	})
+	t.Run("no branch", func(t *testing.T) {
+		t.Parallel()
+
+		if slug, st := branchIssue("", states); slug != "" || st != nil {
+			t.Errorf("branchIssue = %q, %+v", slug, st)
+		}
+	})
+}

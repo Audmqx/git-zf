@@ -15,6 +15,10 @@ as in progress for its issue.
 Use this when you checked out a branch with plain 'git checkout' instead of
 'git zf issue start'.
 
+A branch with a free name (feat/login) opens a form that asks its issue. When
+the branch is on the remote it keeps its name and is recorded under it;
+otherwise it is renamed &lt;ID&gt;@&lt;type&gt;@&lt;slug&gt;.
+
   git checkout -b X.2@feat@part-two origin/X.2@feat@part-two
   git zf review track
   git zf review request

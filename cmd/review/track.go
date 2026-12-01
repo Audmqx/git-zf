@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/piprim/git-zf/branch"
+	"github.com/piprim/git-zf/cmd/issueflow"
 	"github.com/piprim/git-zf/config"
 	"github.com/piprim/git-zf/git"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 // TrackCmd returns the cobra command for both `git zf review track` and
@@ -24,21 +27,45 @@ as in progress for its issue.
 Use this when you checked out a branch with plain 'git checkout' instead of
 'git zf issue start'.
 
+A branch with a free name (feat/login) opens a form that asks its issue. When
+the branch is on the remote it keeps its name and is recorded under it;
+otherwise it is renamed <ID>@<type>@<slug>.
+
   git checkout -b X.2@feat@part-two origin/X.2@feat@part-two
   git zf review track
   git zf review request`,
 		Args: cobra.NoArgs,
-		RunE: withDeps(appConfig, runTrack),
+		RunE: withDeps(appConfig, func(ctx context.Context, deps reviewDeps) error {
+			// No terminal, no form: a free-named branch is refused.
+			var sp issueflow.StartPrompter
+			if term.IsTerminal(int(os.Stdin.Fd())) {
+				sp = issueflow.NewHuhStartPrompter()
+			}
+
+			return runTrack(ctx, deps, sp)
+		}),
 	}
 }
 
-func runTrack(ctx context.Context, deps reviewDeps) error {
+// runTrack tracks the current branch. sp answers the form a free-named branch
+// needs; nil (no terminal) refuses such a branch.
+func runTrack(ctx context.Context, deps reviewDeps, sp issueflow.StartPrompter) error {
 	currentBranch, err := deps.client.CurrentBranch()
 	if err != nil {
 		return fmt.Errorf("get current branch: %w", err)
 	}
 
+	// go-git reports a detached HEAD as the branch name "HEAD".
+	if currentBranch == "" || currentBranch == "HEAD" {
+		return errors.New("checkout a branch before tracking it (HEAD is detached)")
+	}
+
 	if err := trackBranch(ctx, deps, currentBranch); errors.Is(err, ErrNotTrackable) {
+		if sp != nil {
+			//nolint:wrapcheck // words it; huh.ErrUserAborted must stay detectable
+			return issueflow.TrackPlain(ctx, deps.client, deps.cfg, sp, currentBranch)
+		}
+
 		return fmt.Errorf(
 			"current branch %q does not match the git-zf naming convention\n"+
 				"(expected <ID>@<type>@<slug>)",

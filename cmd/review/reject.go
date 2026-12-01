@@ -81,7 +81,7 @@ func runReviewRejectInteractive(ctx context.Context, deps reviewDeps, prompter R
 		return nil
 	}
 
-	picked, err := prompter.PickBranch(ctx, "Select issue to reject:", branches, currentIssueSlug(deps.client))
+	picked, err := prompter.PickBranch(ctx, "Select issue to reject:", branches, currentIssueSlug(ctx, deps.client))
 	if err != nil {
 		return fmt.Errorf("branch picker: %w", err)
 	}

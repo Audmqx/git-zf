@@ -149,7 +149,7 @@ func StartIssue(ctx context.Context, deps StartDeps, prompter StartPrompter, pic
 				return fmt.Errorf("pick base branch: %w", pbErr)
 			}
 			deps.BaseBranchOverride = baseBranch
-			deps.Flags.ParentIssueSlug = resolveParentSlug(baseBranch)
+			deps.Flags.ParentIssueSlug = resolveParentSlug(ctx, deps.Client, baseBranch)
 		}
 	}
 
@@ -462,11 +462,15 @@ func worktreeCreator(
 // resolveParentSlug derives the parent issue slug from the chosen base branch,
 // so that the new branch's chain records its parent. The slug is the one in the
 // branch name (<slug>@<type>@<title>), which also covers a parent branch that
-// exists only as a remote-tracking ref. Returns "" when the base is not a
-// git-zf issue branch (e.g. main), leaving the new branch parentless.
-func resolveParentSlug(baseBranch string) string {
+// exists only as a remote-tracking ref. A base with a free name gives the
+// issue it is tracked in progress for. Returns "" when the base is no issue's
+// branch (e.g. main), leaving the new branch parentless.
+func resolveParentSlug(ctx context.Context, c *git.Client, baseBranch string) string {
 	if parsed, perr := branch.Parse(baseBranch); perr == nil {
 		return parsed.IssueID()
+	}
+	if st, e, err := branch.Find(ctx, c, baseBranch); err == nil && e != nil && e.Status == branch.StatusInProgress {
+		return st.Slug
 	}
 
 	return ""

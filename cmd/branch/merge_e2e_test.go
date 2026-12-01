@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/piprim/git-zf/branch"
+	"github.com/piprim/git-zf/branch/branchtest"
 	"github.com/piprim/git-zf/cmd/pushflow"
 	"github.com/piprim/git-zf/commit"
 	"github.com/piprim/git-zf/config"
@@ -400,6 +402,88 @@ func TestRunMerge_RefusesIssueBranchSource(t *testing.T) {
 		}
 		if rig.branchExists(t, "ABC-2@feat@remote") {
 			t.Fatal("remote-only issue branch was materialized; refusal must happen before materialize")
+		}
+	})
+
+	t.Run("a plain-named branch tracked in progress is refused", func(t *testing.T) {
+		rig := newMergeRig(t)
+		rig.addLocalBranch(t, "login-work")
+		branchtest.SeedAs(t, rig.client, "L1",
+			branch.Op{Branch: "login-work", BranchType: "feat"}, branch.StatusInProgress)
+		p := &scriptedMergePrompter{
+			Source:   SourceBranch{Name: "login-work"},
+			Strategy: commit.MergeStrategySquash,
+			Confirm:  true,
+			Message:  []byte("should not commit\n"),
+		}
+
+		if err := runMerge(t.Context(), rig.deps(declinePush), p); err != nil {
+			t.Fatalf("runMerge: %v", err)
+		}
+
+		if got := rig.stdout.String(); !strings.Contains(got, "git zf issue close") || !strings.Contains(got, "L1") {
+			t.Errorf("stdout = %q, want redirect to issue close naming L1", got)
+		}
+		if p.PickStrategyCalls != 0 {
+			t.Errorf("strategy picked %d times, want 0", p.PickStrategyCalls)
+		}
+		if got := rig.headSubject(t, "master"); got != "chore: init" {
+			t.Errorf("master advanced to %q; refusal should not merge", got)
+		}
+	})
+
+	t.Run("a plain-named branch another clone tracked is refused: the chains are fetched", func(t *testing.T) {
+		rig := newMergeRig(t)
+		rig.addOrigin(t)
+		rig.addLocalBranch(t, "login-work")
+		branchtest.SeedAs(t, rig.client, "L1",
+			branch.Op{Branch: "login-work", BranchType: "feat"}, branch.StatusInProgress)
+		if err := branch.Push(t.Context(), rig.client, "L1"); err != nil {
+			t.Fatalf("push the chain: %v", err)
+		}
+		// This clone has not fetched the chain yet.
+		rig.git(t, "update-ref", "-d", "refs/zf/branches/L1")
+		rig.git(t, "update-ref", "-d", "refs/remotes/origin/zf/branches/L1")
+		p := &scriptedMergePrompter{
+			Source:   SourceBranch{Name: "login-work"},
+			Strategy: commit.MergeStrategySquash,
+			Confirm:  true,
+			Message:  []byte("should not commit\n"),
+		}
+
+		if err := runMerge(t.Context(), rig.deps(declinePush), p); err != nil {
+			t.Fatalf("runMerge: %v", err)
+		}
+
+		if got := rig.stdout.String(); !strings.Contains(got, "git zf issue close") {
+			t.Errorf("stdout = %q, want redirect to issue close", got)
+		}
+		if got := rig.headSubject(t, "master"); got != "chore: init" {
+			t.Errorf("master advanced to %q; refusal should not merge", got)
+		}
+	})
+
+	t.Run("a plain branch reusing the name of a merged record is merged", func(t *testing.T) {
+		rig := newMergeRig(t)
+		rig.addLocalBranch(t, "login-work")
+		branchtest.SeedAs(t, rig.client, "L1",
+			branch.Op{Branch: "login-work", BranchType: "feat"}, branch.StatusMerged)
+		p := &scriptedMergePrompter{
+			Source:   SourceBranch{Name: "login-work"},
+			Strategy: commit.MergeStrategySquash,
+			Confirm:  true,
+			Message:  []byte("feat: login work\n"),
+		}
+
+		if err := runMerge(t.Context(), rig.deps(declinePush), p); err != nil {
+			t.Fatalf("runMerge: %v", err)
+		}
+
+		if p.PickStrategyCalls != 1 {
+			t.Errorf("strategy picked %d times, want 1", p.PickStrategyCalls)
+		}
+		if got := rig.headSubject(t, "master"); got != "feat: login work" {
+			t.Errorf("master = %q, want the merge", got)
 		}
 	})
 }

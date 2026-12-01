@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/piprim/git-zf/branch"
+	"github.com/piprim/git-zf/cmd/issueflow"
 	"github.com/piprim/git-zf/git"
 	"github.com/piprim/git-zf/tracker"
 )
@@ -29,7 +30,7 @@ func TestExtractIssueID(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			id, ok := extractIssueID(tc.branch)
+			id, ok := issueflow.ExtractIssueID(tc.branch)
 			if ok != tc.wantFound {
 				t.Fatalf("ok = %v, want %v (id=%q)", ok, tc.wantFound, id)
 			}

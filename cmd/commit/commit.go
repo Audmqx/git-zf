@@ -170,7 +170,7 @@ func resolveCommitMergeParent(
 }
 
 // issueHintFromClient detects whether the current branch is an issue branch
-// ("<id>@<type>@<slug>") and returns the
+// ("<id>@<type>@<slug>", or a free name tracked in progress) and returns the
 // corresponding IssueHint, with the issue title its branch chain records. A
 // branch named after a repo issue's short hash refers, once the issue is
 // mirrored with the tracker, to the tracker's number: that is what the
@@ -180,15 +180,20 @@ func resolveCommitMergeParent(
 // never block a commit.
 func issueHintFromClient(ctx context.Context, c *git.Client) commitpkg.IssueHint {
 	hint := hintFromBranchName(c)
+
+	var st *branch.State
 	if hint.IssueID == "" {
-		return hint
-	}
+		// A free name says nothing: the chains say whether it is tracked.
+		if st = plainBranchState(ctx, c, &hint); st == nil {
+			return hint
+		}
+	} else {
+		var err error
+		if st, err = branch.Load(ctx, c, hint.IssueID); err != nil || st == nil {
+			slog.Debug("could not look up the issue's branch chain", "slug", hint.IssueID, "error", err)
 
-	st, err := branch.Load(ctx, c, hint.IssueID)
-	if err != nil || st == nil {
-		slog.Debug("could not look up the issue's branch chain", "slug", hint.IssueID, "error", err)
-
-		return hint
+			return hint
+		}
 	}
 
 	hint.IssueSubject = st.Title
@@ -197,6 +202,28 @@ func issueHintFromClient(ctx context.Context, c *git.Client) commitpkg.IssueHint
 	}
 
 	return hint
+}
+
+// plainBranchState fills hint from the record that tracks the current branch
+// in progress under a name that is not a git-zf branch name, and returns its
+// chain; nil, hint untouched, when there is none (no branch, a detached HEAD,
+// an untracked branch, a record closed or merged, a chain that cannot be
+// read). It reads every chain once and fetches nothing.
+func plainBranchState(ctx context.Context, c *git.Client, hint *commitpkg.IssueHint) *branch.State {
+	name, err := c.CurrentBranch()
+	if err != nil || name == "" || name == "HEAD" {
+		return nil
+	}
+
+	st, e, err := branch.Find(ctx, c, name)
+	if err != nil || e == nil || e.Status != branch.StatusInProgress {
+		slog.Debug("no record in progress for the branch", "branch", name, "error", err)
+
+		return nil
+	}
+	hint.IssueID, hint.BranchType = st.Slug, e.Type
+
+	return st
 }
 
 // hintFromBranchName reads the issue slug and the branch type off the name of

@@ -67,7 +67,8 @@ branch under the cursor: checkout; issue close (merge) for an in-progress
 branch, the flow of git zf issue close; merge into current for a plain
 branch (on the current branch: merge into…, which asks for the target and
 checks it out first); pull request; abandon (record closed, no merge); track, which records
-a plain branch after the branch new form and renames it <id>@<type>@<slug>;
+a plain branch after the branch new form and renames it <id>@<type>@<slug>
+(a branch that is on the remote keeps its name and is recorded under it);
 log, the commits of that branch alone; delete. Each action also has a key on
 the row: C checks out, c closes the issue by merging, m merges into the
 current branch (the current branch itself: into the branch asked),

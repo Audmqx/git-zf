@@ -87,6 +87,11 @@ func PullRequestDraftFor(ctx context.Context, c *git.Client, cfg *config.AppConf
 	if err != nil || e == nil {
 		return d
 	}
+	// A free name is used again: a record that is not in progress may be the
+	// one of an earlier branch of that name.
+	if _, perr := branch.Parse(branchName); perr != nil && e.Status != branch.StatusInProgress {
+		return d
+	}
 	if st.Title != "" {
 		d.Title = st.Title
 	}

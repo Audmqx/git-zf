@@ -141,13 +141,21 @@ func ListRows(ctx context.Context, c *git.Client, status string) ([]Row, error) 
 	return Rows(states, status), nil
 }
 
-// Find returns the state and the entry of the tracked branch called name. Both
-// are nil when name is not a git-zf branch name or the branch is not tracked;
-// a ref in the old blob format counts as not tracked.
+// Find returns the state and the entry of the tracked branch called name. A
+// git-zf branch name is read on the chain of its issue; any other name is
+// looked up in every chain, and both are nil when no chain binds it (see
+// Bound). A ref in the old blob format counts as not tracked.
 func Find(ctx context.Context, c *git.Client, name string) (*State, *Entry, error) {
 	b, err := Parse(name)
 	if err != nil {
-		return nil, nil, nil //nolint:nilerr // not a git-zf branch name: not tracked
+		// Not a git-zf branch name: the name does not say which chain.
+		states, _, err := List(ctx, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		st, e := Bound(states, name)
+
+		return st, e, nil
 	}
 
 	st, err := Load(ctx, c, b.IssueID())

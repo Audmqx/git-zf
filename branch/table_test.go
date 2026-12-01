@@ -147,3 +147,58 @@ func TestTableRows_PrintsTheListWarnings(t *testing.T) {
 		}
 	})
 }
+
+func TestTableRows_PlainNames(t *testing.T) {
+	c := newRepo(t, "alice", "")
+	dir := c.WorkingTreeRoot()
+	ctx := t.Context()
+
+	for _, name := range []string{"spike", "done", "shut", "9@feat@x"} {
+		runGit(t, dir, "branch", name)
+	}
+	for _, name := range []string{"spike", "shut", "done", "9@feat@x"} {
+		mustStart(t, c, "A1", Op{Branch: name, BranchType: "feat"})
+	}
+	for name, status := range map[string]string{
+		"spike": StatusMerged, "shut": StatusClosed, "done": StatusMerged, "9@feat@x": StatusMerged,
+	} {
+		if err := SetStatus(ctx, c, "A1", name, status); err != nil {
+			t.Fatalf("SetStatus %s: %v", name, err)
+		}
+	}
+	mustStart(t, c, "B2", Op{Branch: "spike", BranchType: "fix"})
+
+	rows, err := TableRows(ctx, c, "")
+	if err != nil {
+		t.Fatalf("TableRows: %v", err)
+	}
+	row := func(name string) Row {
+		i := slices.IndexFunc(rows, func(r Row) bool { return r.BranchName == name })
+		if i < 0 {
+			t.Fatalf("no row %q in %+v", name, rows)
+		}
+
+		return rows[i]
+	}
+
+	t.Run("of two records of a plain name, the one in progress is the row", func(t *testing.T) {
+		if r := row("spike"); r.Plain || r.IssueSlug != "B2" || r.Status != StatusInProgress {
+			t.Errorf("row = %+v", r)
+		}
+	})
+	t.Run("a merged record does not bind a plain name: the branch is plain", func(t *testing.T) {
+		if r := row("done"); !r.Plain || r.IssueSlug != "" || r.Status != "" {
+			t.Errorf("row = %+v", r)
+		}
+	})
+	t.Run("a closed record still binds a plain name", func(t *testing.T) {
+		if r := row("shut"); r.Plain || r.Status != StatusClosed {
+			t.Errorf("row = %+v", r)
+		}
+	})
+	t.Run("a merged git-zf name keeps its record", func(t *testing.T) {
+		if r := row("9@feat@x"); r.Plain || r.Status != StatusMerged {
+			t.Errorf("row = %+v", r)
+		}
+	})
+}

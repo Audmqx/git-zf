@@ -142,6 +142,29 @@ func TestPullRequestDraftFor(t *testing.T) {
 		}
 	})
 
+	t.Run("a plain branch reusing the name of a closed record gets a bare draft", func(t *testing.T) {
+		t.Parallel()
+		r := newMergeRig(t)
+		r.addLocalBranch(t, "spike")
+		branchtest.SeedAs(t, r.client, "OLD",
+			branch.Op{Branch: "spike", BranchType: "feat", Title: "Old work"}, branch.StatusClosed)
+		got := PullRequestDraftFor(t.Context(), r.client, baseCfg("master"), "spike")
+		if got.Title != "spike" || got.Body != "" {
+			t.Errorf("draft = %+v", got)
+		}
+	})
+
+	t.Run("a plain-named branch tracked in progress is prefilled from its issue", func(t *testing.T) {
+		t.Parallel()
+		r := newMergeRig(t)
+		r.addLocalBranch(t, "login-work")
+		branchtest.SeedAs(t, r.client, "L1",
+			branch.Op{Branch: "login-work", BranchType: "feat", Title: "Login"}, branch.StatusInProgress)
+		if got := PullRequestDraftFor(t.Context(), r.client, baseCfg("master"), "login-work"); got.Title != "Login" {
+			t.Errorf("draft = %+v", got)
+		}
+	})
+
 	t.Run("without a configured base, the default base branch", func(t *testing.T) {
 		t.Parallel()
 		r := newMergeRig(t)

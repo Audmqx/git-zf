@@ -113,10 +113,17 @@ type State struct {
 	Warnings []string
 }
 
-// reviewedBranch returns name when it is a branch of slug's issue, else "". The
-// name comes from another clone, is printed and is handed to git as a ref.
+// reviewedBranch returns name when it is a branch a review of slug may name,
+// else "": a git-zf branch name of that issue, or a name that is not a git-zf
+// branch name (a plain branch tracked under its own name). The name comes from
+// another clone, is printed and is handed to git as a ref.
 func reviewedBranch(slug, name string) string {
-	if b, err := branch.Parse(name); err != nil || b.IssueID() != slug {
+	if b, err := branch.Parse(name); err == nil && b.IssueID() != slug {
+		return ""
+	}
+	// Not a branch: empty, a name git reads as HEAD, an empty path segment.
+	if name == "" || name == "HEAD" || name == "@" ||
+		strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.Contains(name, "//") {
 		return ""
 	}
 	// Nothing git could read as an option or as a revision expression.

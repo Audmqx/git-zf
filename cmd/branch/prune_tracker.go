@@ -6,43 +6,16 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
 
 	"github.com/piprim/git-zf/branch"
 	"github.com/piprim/git-zf/cmd/cmdutil"
+	"github.com/piprim/git-zf/cmd/issueflow"
 	"github.com/piprim/git-zf/git"
 	"github.com/piprim/git-zf/tracker"
 	"github.com/spf13/cobra"
 )
-
-// defaultIssueIDPattern matches a leading issue ID at the start of a branch name.
-// First non-empty capture wins.
-//
-//	Pattern A: leading numeric ID before a delimiter      ([0-9]+)[-@_|+=.]
-//	Pattern B: alphanumeric ID before @ or |              ([^@|]+)[@|]
-//
-// Intentionally narrow for v1. Lift to AppConfig.Branch.IssueIDPattern in a
-// follow-up if user-extensibility is needed.
-var defaultIssueIDPattern = regexp.MustCompile(`^(?:(\d+)[-@_|+=.]|([^@|]+)[@|]).+`)
-
-// extractIssueID returns the first non-empty regex capture from name.
-// Returns ("", false) if the name does not match the pattern.
-func extractIssueID(name string) (string, bool) {
-	m := defaultIssueIDPattern.FindStringSubmatch(name)
-	if m == nil {
-		return "", false
-	}
-
-	for _, g := range m[1:] {
-		if g != "" {
-			return g, true
-		}
-	}
-
-	return "", false
-}
 
 // trackerCandidate is one branch-and-issue pair flagged by discovery for reaping.
 type trackerCandidate struct {
@@ -100,7 +73,7 @@ func runDiscoverTracker(
 			continue
 		}
 
-		id, ok := extractIssueID(name)
+		id, ok := issueflow.ExtractIssueID(name)
 		if !ok {
 			continue
 		}
