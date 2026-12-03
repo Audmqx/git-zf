@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"github.com/piprim/git-zf/config"
 )
@@ -35,6 +36,32 @@ func commitHash(line string) string {
 
 	return m[1]
 }
+
+// graphColsRe matches the two graph columns `git log --graph -1` puts before
+// every line of a commit.
+var graphColsRe = regexp.MustCompile(`(?m)^[*| ] ?`)
+
+// plainCommit is the text of a dialog as `git show` would print it without
+// colors: what y copies.
+func plainCommit(text string) string {
+	return graphColsRe.ReplaceAllString(ansi.Strip(text), "")
+}
+
+// plainLine is a line of the list from its hash on, without colors or graph:
+// what y copies. It is "" for a graph-only line.
+func plainLine(line string) string {
+	plain := ansi.Strip(line)
+	at := commitHashRe.FindStringSubmatchIndex(plain)
+	if at == nil {
+		return ""
+	}
+
+	return strings.TrimRight(plain[at[2]:], " ")
+}
+
+// copyClipboard asks the terminal to copy s (OSC 52), which also works over
+// ssh; a variable for the tests.
+var copyClipboard = termenv.Copy
 
 var cursorLineStyle = lipgloss.NewStyle().Reverse(true)
 
@@ -286,6 +313,11 @@ func (m *logModel) updateKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "c":
 		m.picking = true
 		m.pickCursor = m.current
+	case "y":
+		if line := m.lineUnderCursor(); line != "" {
+			copyClipboard(line)
+			m.status = "line copied to the clipboard"
+		}
 	case "L":
 		if hash := m.hashUnderCursor(); hash != "" {
 			m.status = "fetching…"
@@ -413,6 +445,16 @@ func (m *logModel) hashUnderCursor() string {
 	return commitHash(m.visible[m.cursor])
 }
 
+// lineUnderCursor is the line under the cursor as y copies it, "" for a
+// graph-only line or no line.
+func (m *logModel) lineUnderCursor() string {
+	if m.loadErr != "" || m.cursor >= len(m.visible) {
+		return ""
+	}
+
+	return plainLine(m.visible[m.cursor])
+}
+
 // openDialog shows the commit under the cursor; a graph-only line has none.
 func (m *logModel) openDialog() {
 	hash := m.hashUnderCursor()
@@ -449,6 +491,11 @@ func (m *logModel) updateViewing(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.searchInput.CursorEnd()
 
 			return m, m.searchInput.Focus()
+		case "y":
+			copyClipboard(plainCommit(m.dialogText))
+			m.dialogStatus = "commit copied to the clipboard"
+
+			return m, nil
 		case "n":
 			m.gotoMatch(m.match + 1)
 
@@ -468,7 +515,7 @@ func (m *logModel) updateViewing(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *logModel) View() string {
 	if m.viewing {
-		hint := "↑↓←→ scroll · /: search · n/p: next/prev · esc: back"
+		hint := "↑↓←→ scroll · /: search · n/p: next/prev · y: copy · esc: back"
 		switch {
 		case m.searching:
 			hint = "/" + m.searchInput.View() + "  (esc: cancel  enter: search)"
@@ -494,7 +541,7 @@ func (m *logModel) View() string {
 		return head + m.status
 	}
 
-	return head + "↑↓←→ move · enter: show · /: filter · 1-9: command · c: pick · L: linearize · q: quit"
+	return head + "↑↓←→ move · enter: show · /: filter · 1-9: command · c: pick · y: copy · L: linearize · q: quit"
 }
 
 // picker is the command picker, cut to what the screen has under a list of

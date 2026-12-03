@@ -414,7 +414,9 @@ stripping colors; a graph-only line (`|/`) has none and enter ignores it, so a
 command's format must start with the hash. In the dialog `/` searches as
 `less` does (`tui/log_search.go`, `TestHighlight`, `TestLogModel_Search`):
 matches in reverse video (the current one in yellow, `currentOn`), `n` next,
-`p`/`N` previous, `/` again edits the last search. The built-in commands live in
+`p`/`N` previous, `/` again edits the last search. `y` copies the commit, or
+in the list the line from its hash on, through OSC 52 (`copyClipboard`,
+`plainCommit`, `plainLine`: no colors, no graph; `TestLogModel_Copy`). The built-in commands live in
 `config/default.toml`; a user `[[log.cmds]]` array replaces them wholesale.
 
 `L` on a merge at the tip of a local branch replaces it by one commit holding

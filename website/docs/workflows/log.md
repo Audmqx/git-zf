@@ -22,6 +22,7 @@ An interactive view of `git log`, without git-zf's own refs (`refs/zf/*`).
 | `←` `→` | scroll long lines |
 | `1` to `9` | switch to the command with that key |
 | `c` | pick a command by name |
+| `y` | copies the line under the cursor to the clipboard, from its hash on: no colors, no graph. In an open commit it copies the whole commit (below) |
 | `L` | linearize the merge under the cursor (below) |
 | `q` | quits |
 
@@ -36,11 +37,16 @@ a regular expression.
 | `/` | opens the search prompt, holding the last search to edit; `ctrl+u` empties it, `enter` searches, `esc` cancels |
 | `n` | goes to the next match |
 | `p` `N` | go to the previous match |
+| `y` | copies the whole commit to the clipboard as plain text: no colors, no graph column, no border |
 | `esc` `q` | return to the list |
 
 Every match is shown in reverse video and the current one in yellow. The
 view jumps to the first match at or below the top line and wraps around at
 the ends. The search is forgotten when the commit is closed.
+
+`y` asks the terminal to copy (OSC 52), so it also works over ssh. The
+terminal must allow it: in tmux, `set -g set-clipboard on`. A selection with
+the mouse takes the dialog's border and padding with it.
 
 ## The commands
 

@@ -595,6 +595,51 @@ func TestHighlight(t *testing.T) {
 	})
 }
 
+func TestLogModel_Copy(t *testing.T) {
+	shown := "\x1b[31m*\x1b[m \x1b[33mcommit bbbbbbb\x1b[m\n\x1b[31m|\x1b[m Author: me\n\x1b[31m|\x1b[m\n\x1b[31m|\x1b[m     feat: x\n\x1b[31m|\x1b[m  a.go | 2 \x1b[32m+\x1b[m\n"
+	var copied []string
+	old := copyClipboard
+	copyClipboard = func(s string) { copied = append(copied, s) }
+	t.Cleanup(func() { copyClipboard = old })
+
+	m := newLog([]string{"|\\  ", "\x1b[31m|\x1b[m * \x1b[33mbbbbbbb\x1b[m - feat  "}, func(string) (string, error) { return shown, nil })
+
+	t.Run("y on a graph-only line copies nothing", func(t *testing.T) {
+		m, _ = m.Update(logRuneKey('y'))
+		if len(copied) != 0 {
+			t.Fatalf("copied %q", copied)
+		}
+	})
+
+	m, _ = m.Update(logKey(tea.KeyDown))
+	m, _ = m.Update(logRuneKey('y'))
+
+	t.Run("y in the list copies the line from its hash, without colors", func(t *testing.T) {
+		if len(copied) != 1 || copied[0] != "bbbbbbb - feat" {
+			t.Fatalf("copied %q", copied)
+		}
+		if v := m.View(); !strings.Contains(v, "line copied to the clipboard") {
+			t.Fatalf("view:\n%s", v)
+		}
+	})
+
+	copied = nil
+	m, _ = m.Update(logKey(tea.KeyEnter))
+	m, _ = m.Update(logRuneKey('y'))
+
+	t.Run("y in the dialog copies the commit without colors, graph or border", func(t *testing.T) {
+		want := "commit bbbbbbb\nAuthor: me\n\n    feat: x\n a.go | 2 +\n"
+		if len(copied) != 1 || copied[0] != want {
+			t.Fatalf("copied %q, want %q", copied, want)
+		}
+	})
+	t.Run("the hint says so", func(t *testing.T) {
+		if v := m.View(); !strings.Contains(v, "commit copied to the clipboard") {
+			t.Fatalf("view:\n%s", v)
+		}
+	})
+}
+
 func TestLogModel_Search(t *testing.T) {
 	key, runeKey := logKey, logRuneKey
 	// 60 lines: "needle" on lines 5, 30 (twice, the second far right) and 31.
