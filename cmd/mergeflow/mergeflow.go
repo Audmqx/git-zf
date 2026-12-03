@@ -126,6 +126,13 @@ func Run(ctx context.Context, client *git.Client, p Params, prompter Prompter, p
 			heads = append(heads, treeHead{tree, head})
 		}
 	}
+	// With submodule.recurse the checkout of the target rewinds the submodules
+	// to what the target records and the merge that follows does not recurse:
+	// the target's tip is a commit the main tree goes through, so the gitlinks
+	// it does not share with the final HEAD are stale too.
+	if tip, err := client.ResolveBranchRef(p.Target); err == nil {
+		heads = append(heads, treeHead{client, tip})
+	}
 	updateSubmodules := func() {
 		for _, h := range heads {
 			h.tree.UpdateMovedSubmodules(ctx, h.head)

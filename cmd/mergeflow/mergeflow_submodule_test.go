@@ -125,3 +125,52 @@ func TestRun_UpdatesMovedSubmodules_SourceWorktree(t *testing.T) {
 		}
 	})
 }
+
+// With submodule.recurse the checkout of the target rewinds the submodules to
+// what the target records, and the fast-forward that follows does not recurse:
+// the commit HEAD was on before the merge then records the same submodules as
+// the final HEAD, and still the checkouts are behind.
+// Not parallel: t.Setenv lets git clone a submodule from a local path.
+func TestRun_UpdatesMovedSubmodules_RecursingCheckout(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "2")
+	t.Setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
+	t.Setenv("GIT_CONFIG_VALUE_0", "always")
+	t.Setenv("GIT_CONFIG_KEY_1", "submodule.recurse")
+	t.Setenv("GIT_CONFIG_VALUE_1", "true")
+
+	rig := initRepo(t)
+	lib := initRepo(t).dir
+	gitRun(t, rig.dir, "submodule", "add", lib, "lib")
+	gitRun(t, rig.dir, "commit", "-m", "chore: add submodule")
+	writeFile(t, lib, "new.txt", "new\n")
+	gitRun(t, lib, "add", "new.txt")
+	gitRun(t, lib, "commit", "-m", "feat: new")
+	libNew := gitOut(t, lib, "rev-parse", "HEAD")
+
+	gitRun(t, rig.dir, "switch", "-c", "feature")
+	gitRun(t, filepath.Join(rig.dir, "lib"), "pull", "-q", "origin", "master")
+	gitRun(t, rig.dir, "commit", "-am", "feat: bump lib")
+
+	_, err := Run(t.Context(), rig.client, Params{Source: "feature", Target: "master"},
+		&scriptedMergePrompter{
+			Strategy: commit.MergeStrategyRebase,
+			Confirm:  true,
+			Message:  []byte("feat: rebase feature into master\n"),
+		}, plainPrefill)
+
+	t.Run("no error", func(t *testing.T) {
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	})
+	t.Run("the submodule is checked out at the commit the merge recorded", func(t *testing.T) {
+		if got := gitOut(t, filepath.Join(rig.dir, "lib"), "rev-parse", "HEAD"); got != libNew {
+			t.Fatalf("lib HEAD = %s, want %s", got, libNew)
+		}
+	})
+	t.Run("the tree is clean", func(t *testing.T) {
+		if got := strings.TrimSpace(rig.statusPorcelain(t)); got != "" {
+			t.Fatalf("status = %q", got)
+		}
+	})
+}

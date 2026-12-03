@@ -90,7 +90,10 @@ A merge moves the commit recorded for a submodule and leaves its checkout
 behind: `mergeflow.Run` ends with `git.Client.UpdateMovedSubmodules`, which
 updates the submodules whose gitlink differs between the HEAD before the merge
 and the one after, and no other, in the target's tree and in the source's
-worktree (`TestRun_UpdatesMovedSubmodules`, `_SourceWorktree`).
+worktree (`TestRun_UpdatesMovedSubmodules`, `_SourceWorktree`). The target's tip
+before the merge is compared too: with `submodule.recurse` the checkout of the
+target rewinds the submodules and the merge does not recurse
+(`_RecursingCheckout`).
 `git.Client.RemoveWorktree` is the only place a worktree is removed. git
 refuses one holding submodules, so it is removed with `--force`, but only
 after `submoduleWorktreeSafe`: no modified or untracked file, no submodule
