@@ -4,14 +4,6 @@
 
 ## Bug
 
-### Rewritten branch not seen after a clone
-
-`issueflow.RewrittenRemote` reads the reflog of the remote-tracking ref, and `git clone` writes none for it. A position of the remote branch the clone got by cloning, not by a later fetch or push, is unknown to it. During a review, when the reviewer cloned after the developer pushed a commit on top of the submitted one and the developer then rewrites that commit with a forced push:
-
-- commit dropped: `git zf review approve` takes it for a commit of the reviewer and approves it;
-- commit amended: `review start` and `review approve` advise `git merge`, which brings the old commit back.
-
-`git zf issue close` has the same blind spot (`checkRemoteBranch`). Way to fix: read another source than the tracking ref's reflog, the local branch's own reflog is a candidate (`git checkout` of a new branch records the commit it starts from).
 
 ### Wrong `git rebase --onto` base after two forced pushes
 
@@ -21,6 +13,10 @@ When the remote branch was rewritten twice and the local branch is built on the 
 
 ### TAB in the lists
 In all list [TAB] go to next circularly. [Shift Tab] should go to previous.
+
+### Log
+
+In the main log page add the key binding on `h` to go to the `HEAD` line.
 
 ### New Feature
 I would like to commit referencing a tracker issue without creating a new branch, directly from the master.
