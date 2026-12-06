@@ -4,11 +4,6 @@
 
 ## Bug
 
-
-### Wrong `git rebase --onto` base after two forced pushes
-
-When the remote branch was rewritten twice and the local branch is built on the first position, `issueflow.RewrittenRemote` returns the newest reflog entry that is under the local branch and gone from the remote, not the one closest to the local tip. The printed `git rebase --onto <remote> <old> <branch>` can then replay a commit the rewrite dropped. Shared by `review start`, `review approve` and `issue close`. Way to fix: among the matching entries, keep the one that contains the others.
-
 ## Enhancement
 
 ### TAB in the lists

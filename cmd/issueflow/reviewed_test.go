@@ -491,3 +491,53 @@ func TestReviewOfBranch(t *testing.T) {
 		})
 	})
 }
+
+// The local branch is built on b2 (b1 under it); side is a commit on b1 that
+// the local branch does not hold. Whatever the positions the remote branch
+// had before it was forced to x, the base is b2: rebasing from b1 would replay
+// b2, which a rewrite dropped.
+func TestRewrittenRemote_SeveralPositions(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		label string
+		// The positions of the remote branch, oldest first, before x.
+		positions []string
+	}{
+		{"pushed b1 then b2", []string{"b1", "b2"}},
+		{"at b2, forced back to b1", []string{"b2", "b1"}},
+		{"a position the local branch lacks in between", []string{"b2", "side", "b1"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			t.Parallel()
+
+			c, run := newChainRepo(t, "")
+			sha := map[string]string{}
+			commit := func(name string) {
+				run("commit", "-q", "--allow-empty", "-m", "feat: "+name)
+				sha[name] = tipOf(t, c, "HEAD")
+			}
+			run("checkout", "-q", "-b", "feat")
+			commit("b1")
+			commit("b2")
+			commit("mine")
+			run("checkout", "-q", "-b", "side", sha["b1"])
+			commit("side")
+			run("checkout", "-q", "-b", "rewritten", "main")
+			commit("x")
+			for _, name := range append(tc.positions, "x") {
+				run("update-ref", "refs/remotes/origin/feat", sha[name])
+			}
+
+			old, own := RewrittenRemote(t.Context(), c, "feat", "origin/feat")
+			if old != sha["b2"] {
+				t.Errorf("oldRemote = %s, want b2 %s (b1 is %s)", old, sha["b2"], sha["b1"])
+			}
+			if !own {
+				t.Error("own = false, want true")
+			}
+		})
+	}
+}

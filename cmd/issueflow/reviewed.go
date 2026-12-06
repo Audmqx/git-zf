@@ -125,16 +125,29 @@ func RewrittenRemote(ctx context.Context, c *git.Client, name, remoteRef string)
 		}
 	}
 	// The local branch is built on an old position the remote no longer holds.
+	// After several rewrites more than one entry matches: the one containing
+	// the others is the closest to the local tip, and rebasing from any other
+	// would replay commits a rewrite dropped. (Of two unrelated ones, merged
+	// in the local branch, the newest stays.) An entry containing one that is
+	// gone from the remote is gone from it too: only the first match asks.
 	for _, old := range entries {
-		if kept, _ := c.IsAncestor(ctx, old, remote); kept {
+		if oldRemote == "" {
+			if kept, err := c.IsAncestor(ctx, old, remote); err != nil || kept {
+				continue
+			}
+		} else if above, _ := c.IsAncestor(ctx, oldRemote, old); !above {
 			continue
 		}
 		if under, _ := c.IsAncestor(ctx, old, local); under {
-			return old, true
+			oldRemote = old
 		}
 	}
+	// A scan cut short may have missed the closest position.
+	if ctx.Err() != nil {
+		return "", false
+	}
 
-	return "", false
+	return oldRemote, oldRemote != ""
 }
 
 // What rule A refuses. The errors returned wrap these with the message the
