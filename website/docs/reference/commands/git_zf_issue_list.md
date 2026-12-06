@@ -24,9 +24,9 @@ edits it, s starts it, n files a new one, c closes the one under the cursor
 by merging its branch (as git zf issue close &lt;id&gt;; a row without a branch is
 told so), a twice abandons it (as git zf issue abandon &lt;id&gt;: the first press
 asks for the second, there is no undo), l edits its labels, r syncs, /
-filters the rows, tab cycles open/closed/all, p picks the project, m keeps
-the issues assigned to you, q quits. After an action the table reopens as it
-was left.
+filters the rows, tab cycles open/closed/all and shift+tab cycles back, p
+picks the project, m keeps the issues assigned to you, q quits. After an
+action the table reopens as it was left.
 
 --stdout prints the table without the TUI, --json prints the rows.
 

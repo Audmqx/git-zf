@@ -17,6 +17,7 @@ func TestKeyHint(t *testing.T) {
 		{"/", "filter", "[/]-Filter"},
 		{"enter", "actions", "[enter]-Actions"},
 		{"tab", "status", "[tab]-Status"},
+		{"tab/shift+tab", "status", "[tab/shift+tab]-Status"},
 		{"u", "pull request", "[u]-Pull request"},
 	} {
 		t.Run(tc.key+" "+tc.label, func(t *testing.T) {

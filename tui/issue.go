@@ -405,6 +405,18 @@ func nextStatus(current string) string {
 	}
 }
 
+// prevStatus is the reverse of nextStatus: open → all → closed → open.
+func prevStatus(current string) string {
+	switch current {
+	case statusOpen:
+		return statusAll
+	case statusAll:
+		return statusClosed
+	default:
+		return statusOpen
+	}
+}
+
 // projectPickerOptions returns the ordered list ["all", p1, p2, …] used both
 // for rendering the picker and for resolving the cursor position.
 func projectPickerOptions(projects []string) []string {
@@ -805,6 +817,11 @@ func (m *issueTableModel) updateNormal(key tea.KeyMsg) (tea.Model, tea.Cmd, bool
 		m.refreshRows()
 
 		return m, nil, true
+	case "shift+tab":
+		m.statusFilter = prevStatus(m.statusFilter)
+		m.refreshRows()
+
+		return m, nil, true
 	case "p":
 		if len(m.projects) > 0 {
 			m.picking = true
@@ -939,7 +956,7 @@ func (m *issueTableModel) resize() {
 
 // filterHint is the keys of the filters, on their line.
 func (m *issueTableModel) filterHint() string {
-	pairs := []string{"tab", "status"}
+	pairs := []string{"tab/shift+tab", "status"}
 	if len(m.projects) > 0 {
 		pairs = append(pairs, "p", "project")
 	}

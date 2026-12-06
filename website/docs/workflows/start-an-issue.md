@@ -57,6 +57,7 @@ repository issue.
 | `r` | syncs the issues |
 | `/` | filters the rows, any column, case-insensitive |
 | `tab` | cycles the status filter: Open, Closed, All |
+| `shift+tab` | cycles it the other way: Open, All, Closed |
 | `p` | opens the project picker |
 | `m` | keeps the issues assigned to you |
 | `q` | quits |

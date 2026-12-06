@@ -129,6 +129,157 @@ func TestNextStatus(t *testing.T) {
 	}
 }
 
+func TestPrevStatus(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"open", "all"},
+		{"all", "closed"},
+		{"closed", "open"},
+		{"", "open"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.in+" cycles back to "+tc.want, func(t *testing.T) {
+			if got := prevStatus(tc.in); got != tc.want {
+				t.Errorf("prevStatus(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+
+	t.Run("prevStatus undoes nextStatus", func(t *testing.T) {
+		for _, s := range []string{"open", "closed", "all"} {
+			if got := prevStatus(nextStatus(s)); got != s {
+				t.Errorf("prevStatus(nextStatus(%q)) = %q", s, got)
+			}
+		}
+	})
+}
+
+// Shift+Tab cycles the status filter the other way: open, all, closed.
+func TestIssueTable_ShiftTab(t *testing.T) {
+	rows := []issue.Row{
+		{IssueSlug: "A", Title: "Alpha"},
+		{IssueSlug: "D", Title: "Delta", State: issue.StateClosed},
+	}
+	key := func(k tea.KeyType) tea.KeyMsg { return tea.KeyMsg{Type: k} }
+	runeKey := func(r rune) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}} }
+	quits := func(cmd tea.Cmd) bool {
+		if cmd == nil {
+			return false
+		}
+		_, ok := cmd().(tea.QuitMsg)
+
+		return ok
+	}
+	newTable := func(t *testing.T, a IssueActions) tea.Model {
+		t.Helper()
+		m, err := IssueTableModel(rows, "open", a)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return m
+	}
+	status := func(m tea.Model) string { return m.(*issueTableModel).statusFilter }
+	shiftTab := key(tea.KeyShiftTab)
+
+	t.Run("shift+tab from open shows all", func(t *testing.T) {
+		m := newTable(t, IssueActions{})
+		m, _ = m.Update(shiftTab)
+		if v := m.View(); status(m) != "all" || !strings.Contains(v, "Alpha") || !strings.Contains(v, "Delta") {
+			t.Errorf("status = %q, view = %q", status(m), v)
+		}
+	})
+
+	t.Run("three shift+tab come back to open through closed", func(t *testing.T) {
+		m := newTable(t, IssueActions{})
+		for i, want := range []string{"all", "closed", "open"} {
+			m, _ = m.Update(shiftTab)
+			if status(m) != want {
+				t.Errorf("press %d: status = %q, want %q", i+1, status(m), want)
+			}
+			if v := m.View(); want == "closed" && (!strings.Contains(v, "Delta") || strings.Contains(v, "Alpha")) {
+				t.Errorf("closed view = %q", v)
+			}
+		}
+	})
+
+	t.Run("tab still cycles forward", func(t *testing.T) {
+		m := newTable(t, IssueActions{})
+		m, _ = m.Update(key(tea.KeyTab))
+		if status(m) != "closed" {
+			t.Errorf("status = %q", status(m))
+		}
+	})
+
+	t.Run("shift+tab undoes tab", func(t *testing.T) {
+		m := newTable(t, IssueActions{})
+		m, _ = m.Update(key(tea.KeyTab))
+		m, _ = m.Update(shiftTab)
+		if status(m) != "open" {
+			t.Errorf("status = %q", status(m))
+		}
+	})
+
+	t.Run("shift+tab while filtering leaves the status", func(t *testing.T) {
+		m := newTable(t, IssueActions{})
+		m, _ = m.Update(runeKey('/'))
+		m, _ = m.Update(shiftTab)
+		if status(m) != "open" {
+			t.Errorf("status = %q", status(m))
+		}
+	})
+
+	t.Run("shift+tab in the project picker leaves the status", func(t *testing.T) {
+		m, err := IssueTableModel([]issue.Row{
+			{IssueSlug: "A", Title: "Alpha", Project: "p1"},
+			{IssueSlug: "D", Title: "Delta", Project: "p2", State: issue.StateClosed},
+		}, "open", IssueActions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ = m.Update(runeKey('p'))
+		m, _ = m.Update(shiftTab)
+		if status(m) != "open" {
+			t.Errorf("status = %q", status(m))
+		}
+	})
+
+	t.Run("shift+tab disarms an abandon", func(t *testing.T) {
+		m := newTable(t, IssueActions{Start: true})
+		m, cmd := m.Update(runeKey('a'))
+		if quits(cmd) || !strings.Contains(m.View(), "a again abandons A") {
+			t.Fatalf("first a: quits = %v, view = %q", quits(cmd), m.View())
+		}
+		m, _ = m.Update(shiftTab)
+		m, cmd = m.Update(runeKey('a'))
+		if pick, _ := PickedIssue(m); quits(cmd) || pick != IssuePickNone {
+			t.Errorf("quits = %v, pick = %v", quits(cmd), pick)
+		}
+	})
+
+	t.Run("shift+tab works in pick mode", func(t *testing.T) {
+		m := newTable(t, IssueActions{Pick: true})
+		m, _ = m.Update(shiftTab)
+		if status(m) != "all" {
+			t.Errorf("status = %q", status(m))
+		}
+	})
+
+	t.Run("the state keeps the status shift+tab set", func(t *testing.T) {
+		m := newTable(t, IssueActions{})
+		m, _ = m.Update(shiftTab)
+		reopened, err := IssueTableModelWith(rows, IssueTableState(m), IssueActions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := reopened.View(), m.View(); status(reopened) != "all" || got != want {
+			t.Errorf("status = %q\nreopened = %q\n    want = %q", status(reopened), got, want)
+		}
+	})
+}
+
 func TestBranchPicker(t *testing.T) {
 	rows := []branch.Row{
 		{IssueSlug: "A-1", Title: "First", BranchName: "feature-a"},
@@ -553,13 +704,32 @@ func TestIssueTable_Pick(t *testing.T) {
 	t.Run("the filters and the keys are two lines under 90 columns", func(t *testing.T) {
 		lines := strings.Split(newTable(t, IssueActions{Show: show}).View(), "\n")
 		filters, keys := lines[len(lines)-2], lines[len(lines)-1]
-		if !strings.Contains(filters, "Open") || !strings.Contains(filters, "[tab]-Status  [m]ine  [/]-Filter") {
+		if !strings.Contains(filters, "Open") || !strings.Contains(filters, "[tab/shift+tab]-Status  [m]ine  [/]-Filter") {
 			t.Errorf("filters line = %q", filters)
 		}
 		for _, l := range []string{filters, keys} {
 			if w := ansi.StringWidth(l); w >= 90 {
 				t.Errorf("%d columns: %q", w, l)
 			}
+		}
+	})
+
+	t.Run("the filters line names the project key after shift+tab", func(t *testing.T) {
+		m, err := IssueTableModel([]issue.Row{
+			{IssueSlug: "A", Title: "A", Project: "p1"},
+			{IssueSlug: "B", Title: "B", Project: "p2"},
+		}, "open", IssueActions{Show: show})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(m.View(), "\n")
+		filters := lines[len(lines)-2]
+		if !strings.Contains(filters, "[tab/shift+tab]-Status  [p]roject  [m]ine  [/]-Filter") {
+			t.Errorf("filters line = %q", filters)
+		}
+		// Pinned: the line is over 90 columns once the table has projects.
+		if w := ansi.StringWidth(filters); w != 100 {
+			t.Errorf("%d columns, want 100: %q", w, filters)
 		}
 	})
 

@@ -6,10 +6,10 @@
 
 ## Enhancement
 
-### TAB in the lists
-In all list [TAB] go to next circularly. [Shift Tab] should go to previous.
-
 ### Log
+
+[TAB] goes to the next log command circularly, [Shift Tab] to the previous
+(done for the status filter of the issue table).
 
 In the main log page add the key binding on `h` to go to the `HEAD` line.
 
