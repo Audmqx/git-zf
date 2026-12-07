@@ -18,8 +18,8 @@ import (
 
 const (
 	issueTableColWidthIssueID       = 10
-	issueTableColWidthTitle         = 28
-	issueTableColWidthBranch        = 38
+	issueTableColWidthTitle         = 50
+	issueTableColWidthBranch        = 20
 	issueTableColWidthLocalStatus   = 12
 	issueTableColWidthTrackerStatus = 14
 	issueTableColWidthAssigned      = 8
@@ -106,15 +106,23 @@ func IssueTrackerPicker(
 		typeOpts = []huh.Option[string]{huh.NewOption("feat", "feat")}
 	}
 
+	typeSelect := huh.NewSelect[string]().
+		Title("Type:").
+		Options(typeOpts...).
+		Value(branchType)
+
+	if len(issues) == 1 {
+		*selected = 0
+
+		return huh.NewGroup(typeSelect)
+	}
+
 	return huh.NewGroup(
 		huh.NewSelect[int]().
 			Title("Pick an issue:").
 			Options(opts...).
 			Value(selected),
-		huh.NewSelect[string]().
-			Title("Type:").
-			Options(typeOpts...).
-			Value(branchType),
+		typeSelect,
 	)
 }
 
@@ -188,10 +196,11 @@ func issueMenuEntries(row *issue.Row) []issueMenuEntry {
 	repo := row.State != ""
 	inProgress := row.Branch != nil && row.Branch.Status == branch.StatusInProgress
 
-	entries := []issueMenuEntry{issueEntryShow}
+	var entries []issueMenuEntry
 	if open {
 		entries = append(entries, issueEntryStart)
 	}
+	entries = append(entries, issueEntryShow)
 	if open && inProgress {
 		entries = append(entries, issueEntryClose)
 	}

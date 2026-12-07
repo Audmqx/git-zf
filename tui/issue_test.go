@@ -993,17 +993,17 @@ func TestIssueMenuEntries(t *testing.T) {
 		{
 			"repository issue, open, no branch",
 			issue.Row{State: issue.StateOpen},
-			[]issueMenuEntry{issueEntryShow, issueEntryStart, issueEntryEdit, issueEntryLabel, issueEntryComment, issueEntryAbandon},
+			[]issueMenuEntry{issueEntryStart, issueEntryShow, issueEntryEdit, issueEntryLabel, issueEntryComment, issueEntryAbandon},
 		},
 		{
 			"repository issue, open, branch in progress",
 			issue.Row{State: issue.StateOpen, Branch: &branch.Row{Status: branch.StatusInProgress}},
-			[]issueMenuEntry{issueEntryShow, issueEntryStart, issueEntryClose, issueEntryEdit, issueEntryLabel, issueEntryComment},
+			[]issueMenuEntry{issueEntryStart, issueEntryShow, issueEntryClose, issueEntryEdit, issueEntryLabel, issueEntryComment},
 		},
 		{
 			"repository issue, open, merged branch is no branch",
 			issue.Row{State: issue.StateOpen, Branch: &branch.Row{Status: branch.StatusMerged}},
-			[]issueMenuEntry{issueEntryShow, issueEntryStart, issueEntryEdit, issueEntryLabel, issueEntryComment, issueEntryAbandon},
+			[]issueMenuEntry{issueEntryStart, issueEntryShow, issueEntryEdit, issueEntryLabel, issueEntryComment, issueEntryAbandon},
 		},
 		{
 			"repository issue, closed",
@@ -1013,12 +1013,12 @@ func TestIssueMenuEntries(t *testing.T) {
 		{
 			"not a repository issue, open, no branch",
 			issue.Row{},
-			[]issueMenuEntry{issueEntryShow, issueEntryStart},
+			[]issueMenuEntry{issueEntryStart, issueEntryShow},
 		},
 		{
 			"not a repository issue, branch in progress",
 			issue.Row{Branch: &branch.Row{Status: branch.StatusInProgress}},
-			[]issueMenuEntry{issueEntryShow, issueEntryStart, issueEntryClose},
+			[]issueMenuEntry{issueEntryStart, issueEntryShow, issueEntryClose},
 		},
 		{
 			"not a repository issue, merged branch",
