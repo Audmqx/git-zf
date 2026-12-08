@@ -2,8 +2,10 @@ package commit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/piprim/git-zf/branch"
 	branchcmd "github.com/piprim/git-zf/cmd/branch"
@@ -20,6 +22,12 @@ import (
 
 type Commit struct {
 	appConfig *config.AppConfig
+	// fillForm runs the commit form; nil means commitpkg.FillOutForm. Tests
+	// set it to play the form without a terminal.
+	fillForm func(
+		ctx context.Context, cfg *config.AppConfig, defaults tui.CommitOption,
+		history *commitpkg.History, prefill map[string]any, entries []git.StatusEntry,
+	) ([]byte, tui.CommitOption, error)
 }
 
 func New(appConfig *config.AppConfig) Commit {
@@ -31,12 +39,19 @@ func (c Commit) GetRootCmd() *cobra.Command {
 
 	desc := `Compose a commit message in a form (type, scope, subject, body, footer)
 followed by an options page (stage all, amend, sign-off, hooks, push), then
-commit. Every option has a flag; if any commit flag is passed the options
-page is skipped and the flags are used directly.
+commit. Every option has a flag; if any of those is passed the options page
+is skipped and the flags are used directly (--issue is not one of them: the
+options page still opens).
 
 On an issue branch the form is pre-filled from the branch name: the type,
 the issue ID as the scope, and the footer from ref-format. Every field stays
 editable.
+
+On any other branch, --issue <id> sets the issue once: this commit and the
+next ones on that branch are pre-filled with the issue ID as the scope, the
+footer from ref-format and, for an issue of the repository, its title in the
+body, until --issue "". The type is not pre-filled. The setting is local to
+the clone and is kept only when the form is submitted.
 
 A push is proposed afterwards (--push / --no-push answer it), and after a
 push of a feature branch the forge may be offered a pull request.`
@@ -55,25 +70,36 @@ push of a feature branch the forge may be offered a pull request.`
 	f.BoolVarP(&opts.Signoff, "signoff", "s", false, "add Signed-off-by trailer to the commit message")
 	f.BoolVar(&opts.AllowEmpty, "allow-empty", false, "allow a commit with no changes")
 	f.StringVar(&opts.Author, "author", "", `override commit author as "Name <email>"`)
+	f.String("issue", "",
+		`refer this commit and the next ones on the current branch to an issue; "" forgets it`)
 	pushflow.AddFlags(cmd)
 
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		o := opts
-		// Passing any commit option also skips the options form.
-		for _, name := range []string{
-			"all", "include-untracked", "amend", "no-verify", "signoff", "allow-empty", "author",
-		} {
-			o.Skip = o.Skip || cmd.Flags().Changed(name)
-		}
-
-		return c.runE(cmd, o)
+		return c.runE(cmd, commitOptions(cmd, opts))
 	}
 
 	return cmd
 }
 
+// commitOptions returns opts with Skip set when any commit option was passed:
+// those also skip the options form. --issue is not one of them.
+func commitOptions(cmd *cobra.Command, opts tui.CommitOption) tui.CommitOption {
+	for _, name := range []string{
+		"all", "include-untracked", "amend", "no-verify", "signoff", "allow-empty", "author",
+	} {
+		opts.Skip = opts.Skip || cmd.Flags().Changed(name)
+	}
+
+	return opts
+}
+
 func (c Commit) runE(cmd *cobra.Command, flags tui.CommitOption) error {
 	client, err := cmdutil.NewClientForCmd(cmd, c.appConfig)
+	if err != nil {
+		return err
+	}
+
+	issueOpt, err := checkIssueFlag(cmd.Context(), cmd, client)
 	if err != nil {
 		return err
 	}
@@ -87,7 +113,7 @@ func (c Commit) runE(cmd *cobra.Command, flags tui.CommitOption) error {
 	defaults := flags
 	defaults.Authors = authors
 
-	hint := issueHintFromClient(cmd.Context(), client)
+	hint := issueOpt.hint(cmd.Context(), client)
 
 	history, err := commitpkg.OpenHistory(client)
 	if err != nil {
@@ -103,9 +129,23 @@ func (c Commit) runE(cmd *cobra.Command, flags tui.CommitOption) error {
 		entries = nil
 	}
 
-	msg, opts, err := commitpkg.FillOutForm(cmd.Context(), c.appConfig, defaults, history, prefill, entries)
+	var (
+		msg  []byte
+		opts tui.CommitOption
+	)
+	if c.fillForm != nil {
+		msg, opts, err = c.fillForm(cmd.Context(), c.appConfig, defaults, history, prefill, entries)
+	} else {
+		msg, opts, err = commitpkg.FillOutForm(cmd.Context(), c.appConfig, defaults, history, prefill, entries)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to fill form: %w", err)
+	}
+
+	// Only now: a form left with Esc must change nothing, and a commit a hook
+	// rejects keeps the issue for the retry.
+	if err := issueOpt.store(cmd.Context(), client); err != nil {
+		return fmt.Errorf("--issue: %w", err)
 	}
 
 	if err := client.Commit(cmd.Context(), msg, opts.CommitOptions); err != nil {
@@ -113,6 +153,87 @@ func (c Commit) runE(cmd *cobra.Command, flags tui.CommitOption) error {
 	}
 
 	return proposeCommitPush(cmd, client, c.appConfig)
+}
+
+// issueFlag is what --issue asks for on the current branch. The zero value
+// is "no flag"; given with an empty id is "forget the issue".
+type issueFlag struct {
+	given  bool
+	branch string
+	id     string
+}
+
+// checkIssueFlag reads --issue and refuses it when it cannot apply: not on a
+// branch, an ID that cannot be one, or a branch that already belongs to an
+// issue. It writes nothing: store does, once the form is submitted. Unlike
+// the hint it does not swallow errors: an unreadable HEAD or branch chain is
+// returned, not read as "no issue".
+//
+// A command that does not define the flag (RunE run from the home screen)
+// gives the zero issueFlag.
+func checkIssueFlag(ctx context.Context, cmd *cobra.Command, c *git.Client) (issueFlag, error) {
+	if !cmd.Flags().Changed("issue") {
+		return issueFlag{}, nil
+	}
+
+	name, err := c.HeadBranch(ctx)
+	if err != nil {
+		return issueFlag{}, fmt.Errorf("--issue: %w", err)
+	}
+	if name == "" {
+		return issueFlag{}, errors.New("--issue: not on a branch (detached HEAD)")
+	}
+
+	// "Forget" is the raw empty value alone: "#" is a missing ID.
+	raw := cmdutil.StringFlag(cmd, "issue")
+	id := strings.TrimPrefix(raw, "#")
+	if raw != "" && (id == "" || strings.HasPrefix(id, "#") || strings.HasPrefix(id, "-") || !issueflow.ValidID(id)) {
+		return issueFlag{}, fmt.Errorf(
+			`--issue: invalid issue ID %q: no "/", "@" or space, no leading "-", one "#" at most`, raw)
+	}
+
+	owner := hintFromBranchName(name).IssueID
+	if owner == "" {
+		st, e, err := branch.Find(ctx, c, name)
+		if err != nil {
+			return issueFlag{}, fmt.Errorf("--issue: list branches: %w", err)
+		}
+		if e != nil && e.Status == branch.StatusInProgress {
+			owner = st.Slug
+		}
+	}
+	if owner != "" {
+		return issueFlag{}, fmt.Errorf("--issue: branch %q already belongs to issue %s", name, owner)
+	}
+
+	return issueFlag{given: true, branch: name, id: id}, nil
+}
+
+// hint returns the issue hint of the commit: the one of the flag when it was
+// given (the key is not written yet, so the config is not asked), else the
+// one the branch gives.
+func (f issueFlag) hint(ctx context.Context, c *git.Client) commitpkg.IssueHint {
+	switch {
+	case !f.given:
+		return issueHintFromClient(ctx, c)
+	case f.id == "":
+		return commitpkg.IssueHint{}
+	default:
+		return resolvedHint(ctx, c, f.id)
+	}
+}
+
+// store writes the flag's issue for its branch, or forgets the one stored.
+// Without the flag it does nothing.
+func (f issueFlag) store(ctx context.Context, c *git.Client) error {
+	switch {
+	case !f.given:
+		return nil
+	case f.id == "":
+		return c.UnsetBranchIssue(ctx, f.branch) //nolint:wrapcheck // the caller names the flag
+	default:
+		return c.SetBranchIssue(ctx, f.branch, f.id) //nolint:wrapcheck // the caller names the flag
+	}
 }
 
 // proposeCommitPush offers to push the current branch after a successful commit,
@@ -174,21 +295,32 @@ func resolveCommitMergeParent(
 // corresponding IssueHint, with the issue title its branch chain records. A
 // branch named after a repo issue's short hash refers, once the issue is
 // mirrored with the tracker, to the tracker's number: that is what the
-// tracker links a "Refs #" to. All other cases (detached HEAD, non-issue
-// branch name) collapse to the zero value, leaving the form unchanged; a
-// chain that cannot be read only skips the title and the number, and must
-// never block a commit.
+// tracker links a "Refs #" to.
+//
+// Only when the name and the records name no issue, the hint comes from the
+// sticky issue of the branch (`commit --issue`), a key in the clone's own
+// config: a branch that later becomes an issue's branch ignores a stale key.
+//
+// All other cases (detached HEAD, a plain branch with no key) collapse to the
+// zero value, leaving the form unchanged; a chain or a key that cannot be
+// read only skips what it would have given, and must never block a commit.
 func issueHintFromClient(ctx context.Context, c *git.Client) commitpkg.IssueHint {
-	hint := hintFromBranchName(c)
+	name, err := c.HeadBranch(ctx)
+	if err != nil || name == "" {
+		slog.Debug("not on a branch", "error", err)
+
+		return commitpkg.IssueHint{}
+	}
+
+	hint := hintFromBranchName(name)
 
 	var st *branch.State
 	if hint.IssueID == "" {
 		// A free name says nothing: the chains say whether it is tracked.
-		if st = plainBranchState(ctx, c, &hint); st == nil {
-			return hint
+		if st = plainBranchState(ctx, c, name, &hint); st == nil {
+			return stickyHint(ctx, c, name)
 		}
 	} else {
-		var err error
 		if st, err = branch.Load(ctx, c, hint.IssueID); err != nil || st == nil {
 			slog.Debug("could not look up the issue's branch chain", "slug", hint.IssueID, "error", err)
 
@@ -204,17 +336,12 @@ func issueHintFromClient(ctx context.Context, c *git.Client) commitpkg.IssueHint
 	return hint
 }
 
-// plainBranchState fills hint from the record that tracks the current branch
-// in progress under a name that is not a git-zf branch name, and returns its
-// chain; nil, hint untouched, when there is none (no branch, a detached HEAD,
-// an untracked branch, a record closed or merged, a chain that cannot be
-// read). It reads every chain once and fetches nothing.
-func plainBranchState(ctx context.Context, c *git.Client, hint *commitpkg.IssueHint) *branch.State {
-	name, err := c.CurrentBranch()
-	if err != nil || name == "" || name == "HEAD" {
-		return nil
-	}
-
+// plainBranchState fills hint from the record that tracks the branch name in
+// progress under a name that is not a git-zf branch name, and returns its
+// chain; nil, hint untouched, when there is none (an untracked branch, a
+// record closed or merged, a chain that cannot be read). It reads every
+// chain once and fetches nothing.
+func plainBranchState(ctx context.Context, c *git.Client, name string, hint *commitpkg.IssueHint) *branch.State {
 	st, e, err := branch.Find(ctx, c, name)
 	if err != nil || e == nil || e.Status != branch.StatusInProgress {
 		slog.Debug("no record in progress for the branch", "branch", name, "error", err)
@@ -226,18 +353,43 @@ func plainBranchState(ctx context.Context, c *git.Client, hint *commitpkg.IssueH
 	return st
 }
 
-// hintFromBranchName reads the issue slug and the branch type off the name of
-// the current branch.
-func hintFromBranchName(c *git.Client) commitpkg.IssueHint {
-	name, err := c.CurrentBranch()
-	if err != nil {
-		return commitpkg.IssueHint{}
-	}
-
+// hintFromBranchName reads the issue slug and the branch type off a git-zf
+// branch name. A name with an empty issue segment ("@feat@x") parses but
+// names no issue: it is a plain branch, and gives the zero hint.
+func hintFromBranchName(name string) commitpkg.IssueHint {
 	b, err := branch.Parse(name)
-	if err != nil {
+	if err != nil || b.IssueID() == "" {
 		return commitpkg.IssueHint{}
 	}
 
 	return commitpkg.IssueHint{IssueID: b.IssueID(), BranchType: b.Type()}
+}
+
+// stickyHint returns the hint of the sticky issue stored for the plain branch
+// name, the zero hint when none is stored or the key cannot be read.
+func stickyHint(ctx context.Context, c *git.Client, name string) commitpkg.IssueHint {
+	id, err := c.BranchIssue(ctx, name)
+	if err != nil || id == "" {
+		slog.Debug("no sticky issue for the branch", "branch", name, "error", err)
+
+		return commitpkg.IssueHint{}
+	}
+
+	return resolvedHint(ctx, c, id)
+}
+
+// resolvedHint returns the hint of an issue ID typed by the user: the title
+// and the displayed ID of the repo issue it designates (the tracker's number
+// once mirrored), or the ID as typed when the repository knows no such issue
+// (one living where git-zf does not look) or cannot tell. Local work only,
+// and no branch type: a sticky issue is independent of the branch chains.
+func resolvedHint(ctx context.Context, c *git.Client, id string) commitpkg.IssueHint {
+	rec, err := issue.Resolve(ctx, c, id)
+	if err != nil {
+		slog.Debug("the sticky issue is not a repo issue", "id", id, "error", err)
+
+		return commitpkg.IssueHint{IssueID: id}
+	}
+
+	return commitpkg.IssueHint{IssueID: rec.DisplayID(), IssueSubject: rec.Title}
 }

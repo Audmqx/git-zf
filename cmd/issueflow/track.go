@@ -41,9 +41,9 @@ func ExtractIssueID(name string) (string, bool) {
 	return "", false
 }
 
-// validID reports whether id can name a branch chain and the first segment of
+// ValidID reports whether id can name a branch chain and the first segment of
 // a branch name: no path, no segment separator, no space.
-func validID(id string) bool {
+func ValidID(id string) bool {
 	return !strings.ContainsAny(id, "/@") && !strings.ContainsFunc(id, unicode.IsSpace)
 }
 
@@ -75,7 +75,7 @@ func askIssue(ctx context.Context, cfg *config.AppConfig, sp StartPrompter, name
 		types = append(types, ct.Name)
 	}
 	id, _ := ExtractIssueID(name)
-	if !validID(id) {
+	if !ValidID(id) {
 		id = ""
 	}
 
@@ -83,7 +83,7 @@ func askIssue(ctx context.Context, cfg *config.AppConfig, sp StartPrompter, name
 	if err != nil {
 		return nil, err //nolint:wrapcheck // huh.ErrUserAborted must stay detectable
 	}
-	if got != nil && !validID(got.ID) {
+	if got != nil && !ValidID(got.ID) {
 		return nil, fmt.Errorf("issue ID %q cannot hold '/', '@' or a space", got.ID)
 	}
 

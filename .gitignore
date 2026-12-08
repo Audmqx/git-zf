@@ -7,3 +7,5 @@ wt/
 website/node_modules/
 website/build/
 website/.docusaurus/
+.codegraph/
+graphify-out/

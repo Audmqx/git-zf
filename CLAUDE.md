@@ -599,6 +599,34 @@ to the fork.
     mise exec -- go test ./cmd/issueflow/... -run "TestPullRequestHead" -v
     mise exec -- go test ./cmd/branch/... -run "^TestRunPr_FromAFork" -v
 
+### Testing the sticky issue of `commit`
+
+`git zf commit --issue <id>` refers the commits of a plain branch to one
+issue: the ID is kept in the clone's own config, `branch.<name>.zf-issue`
+(`git/branch_issue.go`: `BranchIssue`, `SetBranchIssue`, `UnsetBranchIssue`,
+every call with `--local`, a key in `~/.gitconfig` must never be read). The
+branch is read with `git.Client.HeadBranch` (`symbolic-ref`), not
+`CurrentBranch`: it works on an unborn branch, gives `""` when detached and
+never `heads/<name>` when a tag has the branch's name.
+
+`issueHintFromClient` (`cmd/commit/commit.go`) reads the name once, then in
+order: a git-zf branch name, a record in progress, and only then the key
+(`stickyHint`, `resolvedHint`: `issue.Resolve`, the ID as typed on any
+error). `commit` still never fetches. `checkIssueFlag` runs before the form
+and writes nothing: it drops one leading `#`, refuses a detached HEAD, a bad
+ID (`issueflow.ValidID`, a leading `-`, `#` alone, `##12`) and a branch that
+belongs to an issue, and returns the errors of `HeadBranch` and
+`branch.Find` that the hint swallows. `issueFlag.store` writes or unsets the
+key after the form is submitted and before `client.Commit`: an aborted form
+changes nothing. "Given" is `cmd.Flags().Changed("issue")`, false from the
+home screen; `--issue` is not in `commitOptions`' list, so it never skips
+the options page. `Commit.fillForm` is the seam that lets
+`TestCommitCmd_Issue` play the form, aborted or submitted (those tests
+`t.Chdir` and make real commits: not parallel).
+
+    mise exec -- go test ./git/... -run "TestHeadBranch|TestBranchIssue" -v
+    mise exec -- go test ./cmd/commit/... -run "TestIssueHintFromClient|TestIssueFlag|TestCommitCmd_Issue" -v
+
 ### Testing the spinner
 
 A step that waits on the remote, the forge or the tracker is wrapped in

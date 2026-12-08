@@ -6,15 +6,8 @@
 
 ## Enhancement
 
-### Log
-
-[TAB] goes to the next log command circularly, [Shift Tab] to the previous
-(done for the status filter of the issue table).
-
-In the main log page add the key binding on `h` to go to the `HEAD` line.
-
 ### New Feature
-I would like to commit referencing a tracker issue without creating a new branch, directly from the master.
+
 
 ### AI assistance
 AI assistant. See https://github.com/rshdhere/vibecheck
