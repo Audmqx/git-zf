@@ -1080,6 +1080,9 @@ func TestIssueTable_Menu(t *testing.T) {
 				t.Errorf("view misses %q:\n%s", want, v)
 			}
 		}
+		if got := m.(*issueTableModel).menuPicked; got != string(issueEntryStart) {
+			t.Errorf("menu opens on %q, want %q", got, issueEntryStart)
+		}
 	})
 
 	t.Run("esc closes the menu and the table is as it was", func(t *testing.T) {

@@ -80,41 +80,33 @@ func WorktreeToggle(useWorktree *bool) *huh.Group {
 	)
 }
 
-// IssueTrackerPicker asks the branch type of a tracker issue; it lists the
-// issues given (one, from the start flow) and the types.
+// IssueTrackerPicker asks the branch type of a tracker issue. Given one issue
+// (the start flow), it sets *selected to 0 and asks the type alone, under the
+// issue's ID and subject; given none or several, it lists them above the types.
 func IssueTrackerPicker(
 	issues []tracker.Issue,
 	selected *int,
 	branchTypes []string,
 	branchType *string) *huh.Group {
-	opts := make([]huh.Option[int], len(issues))
-	for i, iss := range issues {
-		label := fmt.Sprintf("[%s] %s", iss.ID, iss.Subject)
-		opts[i] = huh.NewOption(label, i)
-	}
-
-	if len(opts) == 0 {
-		opts = []huh.Option[int]{huh.NewOption("(no issues found)", -1)}
-	}
-
-	typeOpts := make([]huh.Option[string], len(branchTypes))
-	for i, tp := range branchTypes {
-		typeOpts[i] = huh.NewOption(tp, tp)
-	}
-
-	if len(typeOpts) == 0 {
-		typeOpts = []huh.Option[string]{huh.NewOption("feat", "feat")}
-	}
-
 	typeSelect := huh.NewSelect[string]().
 		Title("Type:").
-		Options(typeOpts...).
+		Options(branchTypeOptions(branchTypes)...).
 		Value(branchType)
 
 	if len(issues) == 1 {
 		*selected = 0
+		typeSelect.Description(issueLabel(&issues[0]))
 
 		return huh.NewGroup(typeSelect)
+	}
+
+	opts := make([]huh.Option[int], len(issues))
+	for i := range issues {
+		opts[i] = huh.NewOption(issueLabel(&issues[i]), i)
+	}
+
+	if len(opts) == 0 {
+		opts = []huh.Option[int]{huh.NewOption("(no issues found)", -1)}
 	}
 
 	return huh.NewGroup(
@@ -124,6 +116,10 @@ func IssueTrackerPicker(
 			Value(selected),
 		typeSelect,
 	)
+}
+
+func issueLabel(iss *tracker.Issue) string {
+	return fmt.Sprintf("[%s] %s", iss.ID, iss.Subject)
 }
 
 const issueStatusSkip = ""

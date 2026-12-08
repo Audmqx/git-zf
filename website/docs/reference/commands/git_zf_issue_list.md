@@ -18,7 +18,7 @@ Assigned, Created. Labels follow the title in brackets. Assigned is the first
 8 characters of who works on the issue. "∅" means no branch started
 yet; "N.A." means the row has neither a tracker nor a repository issue.
 
-Keys: Enter opens the actions of the issue under the cursor: show, start,
+Keys: Enter opens the actions of the issue under the cursor: start, show,
 close, edit, label, comment, abandon, as its state allows. Shortcut keys: e
 edits it, s starts it, n files a new one, c closes the one under the cursor
 by merging its branch (as git zf issue close &lt;id&gt;; a row without a branch is
