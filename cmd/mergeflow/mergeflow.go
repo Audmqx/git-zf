@@ -45,7 +45,12 @@ type Params struct {
 type Prompter interface {
 	PickStrategy(ctx context.Context) (commit.MergeStrategy, error)
 	ConfirmMerge(ctx context.Context, source, target string, s commit.MergeStrategy) (confirmed bool, err error)
-	ComposeMessage(ctx context.Context, prefill map[string]any) (msg []byte, opts tui.CommitOption, err error)
+	// ComposeMessage gets tree, the working tree the commit is made in: the
+	// source's linked worktree for a rebase, the main tree otherwise. It is
+	// where the staged merge is, which the form's ctrl+g describes.
+	ComposeMessage(
+		ctx context.Context, tree *git.Client, prefill map[string]any,
+	) (msg []byte, opts tui.CommitOption, err error)
 }
 
 // PrefillFunc builds the commit-message prefill for the resolved tips. close

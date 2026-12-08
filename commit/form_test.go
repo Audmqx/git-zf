@@ -208,9 +208,10 @@ func (f *fakeHistoryStore) ListCommandHistory(_ context.Context, _ string, _ int
 }
 
 // stubFormRunner is a formRunner stub for use in tests.
-type stubFormRunner struct{ wantHistoryVal bool }
+type stubFormRunner struct{ wantHistoryVal, wantAIVal bool }
 
 func (s *stubFormRunner) WantHistory() bool { return s.wantHistoryVal }
+func (s *stubFormRunner) WantAI() bool      { return s.wantAIVal }
 
 func TestApplyPayload(t *testing.T) {
 	t.Parallel()
@@ -321,14 +322,14 @@ func TestFillOutForm(t *testing.T) {
 	t.Run("saves history after successful form completion", func(t *testing.T) {
 		t.Parallel()
 
-		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool)) (formRunner, error) {
+		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool), _ bool) (formRunner, error) {
 			return &stubFormRunner{}, nil
 		}
 
 		hs := &fakeHistoryStore{}
 
 		// AnyOptionSet() == true skips the options form group (cleaner test).
-		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, nil, nil)
+		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, nil, nil, nil)
 		if err != nil {
 			t.Fatalf("fillOutFormWith: %v", err)
 		}
@@ -344,11 +345,11 @@ func TestFillOutForm(t *testing.T) {
 	t.Run("propagates user abort from the main form", func(t *testing.T) {
 		t.Parallel()
 
-		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool)) (formRunner, error) {
+		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool), _ bool) (formRunner, error) {
 			return nil, huh.ErrUserAborted
 		}
 
-		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, &fakeHistoryStore{}, nil, nil)
+		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, &fakeHistoryStore{}, nil, nil, nil)
 		if !errors.Is(err, huh.ErrUserAborted) {
 			t.Errorf("err = %v, want huh.ErrUserAborted", err)
 		}
@@ -358,7 +359,7 @@ func TestFillOutForm(t *testing.T) {
 		t.Parallel()
 
 		call := 0
-		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool)) (formRunner, error) {
+		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool), _ bool) (formRunner, error) {
 			call++
 			switch call {
 			case 1:
@@ -375,7 +376,7 @@ func TestFillOutForm(t *testing.T) {
 
 		hs := &fakeHistoryStore{} // empty history → triggers errNoHistory path
 
-		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, nil, nil)
+		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, nil, nil, nil)
 		if err != nil {
 			t.Fatalf("fillOutFormWith: %v", err)
 		}
@@ -400,7 +401,7 @@ func TestFillOutForm(t *testing.T) {
 		t.Parallel()
 
 		call := 0
-		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool)) (formRunner, error) {
+		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool), _ bool) (formRunner, error) {
 			call++
 			// Call 1: main form, ctrl+r. Call 2: the dialog fails to render.
 			// Call 3: the reopened main form, submitted.
@@ -412,7 +413,7 @@ func TestFillOutForm(t *testing.T) {
 		}
 
 		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(),
-			tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, &fakeHistoryStore{}, nil, nil)
+			tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, &fakeHistoryStore{}, nil, nil, nil)
 		if err != nil {
 			t.Fatalf("fillOutFormWith: %v", err)
 		}
@@ -425,7 +426,7 @@ func TestFillOutForm(t *testing.T) {
 		t.Parallel()
 
 		call := 0
-		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool)) (formRunner, error) {
+		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool), _ bool) (formRunner, error) {
 			call++
 			if call == 1 {
 				// Main form: user presses ctrl+r.
@@ -442,7 +443,7 @@ func TestFillOutForm(t *testing.T) {
 			},
 		}
 
-		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, nil, nil)
+		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, nil, nil, nil)
 		if !errors.Is(err, huh.ErrUserAborted) {
 			t.Errorf("err = %v, want huh.ErrUserAborted", err)
 		}
@@ -451,7 +452,7 @@ func TestFillOutForm(t *testing.T) {
 	t.Run("prefill values appear in the rendered output", func(t *testing.T) {
 		t.Parallel()
 
-		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool)) (formRunner, error) {
+		run := func(_ *huh.Form, _ []git.StatusEntry, _ func() (bool, bool), _ bool) (formRunner, error) {
 			return &stubFormRunner{}, nil
 		}
 
@@ -461,7 +462,7 @@ func TestFillOutForm(t *testing.T) {
 			"type":    "feat",
 		}
 
-		msg, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, prefill, nil)
+		msg, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, prefill, nil, nil)
 		if err != nil {
 			t.Fatalf("fillOutFormWith: %v", err)
 		}
@@ -489,14 +490,14 @@ func TestFillOutForm(t *testing.T) {
 		t.Parallel()
 
 		var gotEntries []git.StatusEntry
-		run := func(_ *huh.Form, entries []git.StatusEntry, _ func() (bool, bool)) (formRunner, error) {
+		run := func(_ *huh.Form, entries []git.StatusEntry, _ func() (bool, bool), _ bool) (formRunner, error) {
 			gotEntries = entries
 			return &stubFormRunner{}, nil
 		}
 
 		hs := &fakeHistoryStore{}
 		ents := []git.StatusEntry{{XY: " M", Path: "plop"}}
-		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, nil, ents)
+		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(), tui.CommitOption{CommitOptions: git.CommitOptions{All: true}}, hs, nil, ents, nil)
 		if err != nil {
 			t.Fatalf("fillOutFormWith: %v", err)
 		}
@@ -509,7 +510,7 @@ func TestFillOutForm(t *testing.T) {
 		t.Parallel()
 
 		var gotFn func() (bool, bool)
-		run := func(_ *huh.Form, _ []git.StatusEntry, classifyFn func() (bool, bool)) (formRunner, error) {
+		run := func(_ *huh.Form, _ []git.StatusEntry, classifyFn func() (bool, bool), _ bool) (formRunner, error) {
 			gotFn = classifyFn
 			return &stubFormRunner{}, nil
 		}
@@ -519,7 +520,7 @@ func TestFillOutForm(t *testing.T) {
 		// defaults, so classifyFn reflects the launch flags (both true here).
 		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(),
 			tui.CommitOption{Skip: true, CommitOptions: git.CommitOptions{All: true, IncludeUntracked: true}}, hs, nil,
-			[]git.StatusEntry{{XY: " M", Path: "x"}})
+			[]git.StatusEntry{{XY: " M", Path: "x"}}, nil)
 		if err != nil {
 			t.Fatalf("fillOutFormWith: %v", err)
 		}
@@ -790,7 +791,7 @@ func TestLoadForm_OptionsPage(t *testing.T) {
 	t.Run("MergeOnly shows the merge options", func(t *testing.T) {
 		t.Parallel()
 
-		form, _, _ := loadForm(minimalCfg(), tui.CommitOption{MergeOnly: true, Authors: authors}, nil)
+		form, _, _ := loadForm(minimalCfg(), tui.CommitOption{MergeOnly: true, Authors: authors}, nil, false)
 		view := optionsPageView(t, form)
 
 		for _, flag := range []string{"--no-verify", "--signoff"} {
@@ -803,7 +804,7 @@ func TestLoadForm_OptionsPage(t *testing.T) {
 	t.Run("MergeOnly hides the staging and amend options", func(t *testing.T) {
 		t.Parallel()
 
-		form, _, _ := loadForm(minimalCfg(), tui.CommitOption{MergeOnly: true, Authors: authors}, nil)
+		form, _, _ := loadForm(minimalCfg(), tui.CommitOption{MergeOnly: true, Authors: authors}, nil, false)
 		view := optionsPageView(t, form)
 
 		for _, flag := range []string{"--all", "--include-untracked", "--amend", "--allow-empty"} {
@@ -822,7 +823,7 @@ func TestLoadForm_OptionsPage(t *testing.T) {
 			CommitOptions: git.CommitOptions{
 				All: true, IncludeUntracked: true, Amend: true, AllowEmpty: true,
 			},
-		}, nil)
+		}, nil, false)
 
 		o := extractOpts()
 		if o.All || o.IncludeUntracked || o.Amend || o.AllowEmpty {
@@ -837,7 +838,7 @@ func TestLoadForm_OptionsPage(t *testing.T) {
 			MergeOnly:     true,
 			Authors:       authors,
 			CommitOptions: git.CommitOptions{NoVerify: true, Signoff: true},
-		}, nil)
+		}, nil, false)
 
 		if o := extractOpts(); !o.NoVerify || !o.Signoff {
 			t.Errorf("opts = %+v, want NoVerify and Signoff true", o.CommitOptions)
@@ -847,7 +848,7 @@ func TestLoadForm_OptionsPage(t *testing.T) {
 	t.Run("default shows the full page", func(t *testing.T) {
 		t.Parallel()
 
-		form, _, _ := loadForm(minimalCfg(), tui.CommitOption{Authors: authors}, nil)
+		form, _, _ := loadForm(minimalCfg(), tui.CommitOption{Authors: authors}, nil, false)
 
 		if view := optionsPageView(t, form); !strings.Contains(view, "--amend") {
 			t.Errorf("full page lacks --amend:\n%s", view)
@@ -857,7 +858,7 @@ func TestLoadForm_OptionsPage(t *testing.T) {
 	t.Run("Skip wins over MergeOnly", func(t *testing.T) {
 		t.Parallel()
 
-		form, _, _ := loadForm(minimalCfg(), tui.CommitOption{Skip: true, MergeOnly: true, Authors: authors}, nil)
+		form, _, _ := loadForm(minimalCfg(), tui.CommitOption{Skip: true, MergeOnly: true, Authors: authors}, nil, false)
 		view := optionsPageView(t, form)
 
 		for _, flag := range []string{"--signoff", "--amend"} {
@@ -875,7 +876,7 @@ func TestFillOutForm_MergeOnlySurvivesHistory(t *testing.T) {
 		t.Parallel()
 
 		var forms []*huh.Form
-		run := func(f *huh.Form, _ []git.StatusEntry, _ func() (bool, bool)) (formRunner, error) {
+		run := func(f *huh.Form, _ []git.StatusEntry, _ func() (bool, bool), _ bool) (formRunner, error) {
 			forms = append(forms, f)
 			// Call 1: main form, ctrl+r. Call 2: the "No commit history yet."
 			// dialog. Call 3: the reopened main form, submitted.
@@ -883,7 +884,7 @@ func TestFillOutForm_MergeOnlySurvivesHistory(t *testing.T) {
 		}
 
 		_, _, err := fillOutFormWith(context.Background(), run, minimalCfg(),
-			tui.CommitOption{MergeOnly: true, Authors: []string{"Ann <a@x>"}}, &fakeHistoryStore{}, nil, nil)
+			tui.CommitOption{MergeOnly: true, Authors: []string{"Ann <a@x>"}}, &fakeHistoryStore{}, nil, nil, nil)
 		if err != nil {
 			t.Fatalf("fillOutFormWith: %v", err)
 		}

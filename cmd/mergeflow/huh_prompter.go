@@ -58,7 +58,18 @@ func (*HuhPrompter) ConfirmMerge(ctx context.Context, source, target string, s c
 	return confirmed, nil
 }
 
-func (p *HuhPrompter) ComposeMessage(ctx context.Context, prefill map[string]any) ([]byte, tui.CommitOption, error) {
+// ComposeMessage opens the commit form of the merge. tree is the working tree
+// that commits: the staged merge ctrl+g describes is there, not in p.Client's
+// when a rebase runs in the source's linked worktree. The authors and the
+// history stay p.Client's: the repository is the same.
+func (p *HuhPrompter) ComposeMessage(
+	ctx context.Context, tree *git.Client, prefill map[string]any,
+) ([]byte, tui.CommitOption, error) {
+	src := tree
+	if src == nil {
+		src = p.Client
+	}
+
 	defaults := p.commitDefaults(ctx)
 
 	history, err := commit.OpenHistory(p.Client)
@@ -66,7 +77,7 @@ func (p *HuhPrompter) ComposeMessage(ctx context.Context, prefill map[string]any
 		return nil, tui.CommitOption{}, fmt.Errorf("open commit history: %w", err)
 	}
 
-	msg, opts, err := commit.FillOutForm(ctx, p.Cfg, defaults, history, prefill, nil)
+	msg, opts, err := commit.FillOutForm(ctx, p.Cfg, defaults, history, prefill, nil, src)
 	if err != nil {
 		return nil, tui.CommitOption{}, fmt.Errorf("fill commit form: %w", err)
 	}

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/piprim/git-zf/git"
 )
 
@@ -107,6 +109,36 @@ func TestAuthorSelect(t *testing.T) {
 
 		if view := mergePageView(t, &CommitOption{}); !strings.Contains(view, "(no authors found)") {
 			t.Errorf("no placeholder option in:\n%s", view)
+		}
+	})
+}
+
+func TestCommitMessageGroup_AIHint(t *testing.T) {
+	t.Parallel()
+
+	view := func(ai bool) string {
+		var selected string
+		f := NewForm(CommitMessageGroup(nil, nil, &selected, ai))
+		f.Init()
+
+		return ansi.Strip(f.View())
+	}
+
+	t.Run("the hint names the key when AI is on", func(t *testing.T) {
+		t.Parallel()
+
+		v := view(true)
+		if !strings.Contains(v, "ctrl+r  pick from history") || !strings.Contains(v, "ctrl+g  write with AI") {
+			t.Errorf("missing a hint line in:\n%s", v)
+		}
+	})
+
+	t.Run("no AI line when AI is off", func(t *testing.T) {
+		t.Parallel()
+
+		v := view(false)
+		if !strings.Contains(v, "ctrl+r  pick from history") || strings.Contains(v, "ctrl+g") {
+			t.Errorf("want the history hint alone in:\n%s", v)
 		}
 	})
 }

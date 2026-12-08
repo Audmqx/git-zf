@@ -8,7 +8,8 @@
 
 git-zf is a git subcommand. `git zf` opens a home screen; `git zf issue start` names
 a branch after an issue, `git zf commit` composes a commitizen-style message
-pre-filled from it, `git zf review request` submits the branch for a peer
+pre-filled from it (and, with a local command of your choice set in `ai-cmd`,
+`ctrl+g` asks it to write the message from the diff), `git zf review request` submits the branch for a peer
 review, and `git zf issue close` merges it into the base with the strategy you
 pick. Every command is interactive by default, and every prompt has a flag.
 

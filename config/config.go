@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/google/shlex"
 	toml "github.com/pelletier/go-toml"
 	"github.com/piprim/git-zf/internal/gitdir"
 )
@@ -53,6 +54,31 @@ type CommitMessageConfig struct {
 	Template    string       `json:"template"     toml:"template"`
 	RefFormat   string       `json:"ref-format"   toml:"ref-format"`
 	CloseFormat string       `json:"close-format" toml:"close-format"`
+	// AICmd is the command line that writes the commit message when ctrl+g
+	// is pressed in the commit form. Empty: the key is off. It is never
+	// validated at load: a bad value must not break another command.
+	AICmd string `json:"ai-cmd" toml:"ai-cmd"`
+}
+
+// AIEnabled reports whether a command is configured for ctrl+g.
+func (c *CommitMessageConfig) AIEnabled() bool { return strings.TrimSpace(c.AICmd) != "" }
+
+// AIArgs returns AICmd split as a shell would, {schema} replaced by schema in
+// every argument. The schema is substituted after the split: its quotes and
+// spaces stay inside one argument, and no shell runs the line.
+func (c *CommitMessageConfig) AIArgs(schema string) ([]string, error) {
+	args, err := shlex.Split(c.AICmd)
+	if err != nil {
+		return nil, fmt.Errorf("ai-cmd: %w", err)
+	}
+	if len(args) == 0 {
+		return nil, errors.New("ai-cmd: no command")
+	}
+	for i := range args {
+		args[i] = strings.ReplaceAll(args[i], "{schema}", schema)
+	}
+
+	return args, nil
 }
 
 // BranchConfig holds branch-related settings.

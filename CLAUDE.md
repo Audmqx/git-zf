@@ -627,6 +627,68 @@ the options page. `Commit.fillForm` is the seam that lets
     mise exec -- go test ./git/... -run "TestHeadBranch|TestBranchIssue" -v
     mise exec -- go test ./cmd/commit/... -run "TestIssueHintFromClient|TestIssueFlag|TestCommitCmd_Issue" -v
 
+### Testing the AI fill of `commit`
+
+With `[commit-message] ai-cmd` set, `ctrl+g` in the commit form pipes an
+instruction, a JSON schema, the form's answers and the diff to that command
+and overlays the JSON object it prints on the answers. git-zf knows no AI
+tool: no tool name, flag or built-in `ai-cmd` in the code, only the three
+envelope shapes `parseAIOutput` reads. No test calls a real agent: the
+command under test is a `sh -c` line.
+
+- `config/config.go` — `CommitMessageConfig.AICmd`, `AIEnabled`, `AIArgs`
+  (shlex, then `{schema}` replaced in each token; no shell). Never validated
+  at load: a bad value must not break another command (`config/ai_test.go`).
+- `git/diff.go` — `Client.Diff(ctx, DiffOptions)`: the diff a commit with
+  those toggles would record, computed live (never from the `entries`
+  snapshot of the status panel), `HEAD^` for `--amend`, the empty tree for an
+  unborn HEAD, `StagedOnly` for a merge, cut at 200 KB on a line boundary. A
+  git that dies is an error, never "unborn" or "nothing staged".
+- `tui/runner.go` — `FormRunner` catches `ctrl+g` only when `RunForm` is
+  told `ai`; `WantAI()` mirrors `WantHistory()`. The history picker and the
+  "no history" note run with it off: a quit there reads as an answer.
+- `tui/session.go` — `tui.InterruptContext`: ctrl+c cancels the wait instead
+  of ending the process. The session's watcher is the one consumer of SIGINT
+  (`onSignal` calls the cancel); `signal.NotifyContext` only when the watcher
+  never started. Never a second `signal.Notify` beside it.
+- `commit/ai.go` — `aiSchema`, `aiPrompt`, `parseAIOutput`, `overlayAI`
+  (pure), `aiFiller.fill` (diff, process, parse, overlay) and `step` (the
+  spinner and the one `warning: ai: <reason>` line).
+- `commit/form.go` — `fillOutFormWith` handles `WantAI()` as it does the
+  history, and reopens the form on page one with `extractMsg()` and
+  `extractOpts()`.
+
+    mise exec -- go test ./config/... -run "TestLoad_AICmd|TestAIArgs" -v
+    mise exec -- go test ./git/... -run "^TestDiff$" -v
+    mise exec -- go test -race ./tui/... -run "TestFormRunner_AI|TestCommitMessageGroup_AIHint|TestSession_Interrupt" -v
+    mise exec -- go test -race ./commit/... -run "TestAI|TestParseAIOutput|TestOverlayAI|TestNewAIFiller|TestFillOutForm_AI" -v
+    mise exec -- go test ./cmd/mergeflow/... -run "TestRun_Worktree_(Rebase|Squash)$|TestRun_Rebase$" -v
+
+Rules a change must keep:
+
+- A `ctrl+g` never submits: `WantAI()` reopens the form even with the key
+  off, it never falls through to `assembleMessage`.
+- No failure is returned out of `commit`: each is one warning line on
+  `IO().Err`, read at the write, after an explicit `stop()` of the spinner
+  (never a `defer` in the loop), and the form reopens with the answers and
+  toggles it had.
+- The interrupt context is taken before the diff (git runs under the spinner
+  too) and released before the form reopens. `aiInterrupted` is the
+  one grace after a failed child: the terminal's ctrl+c can kill git or the
+  command before the watcher cancelled the context.
+- `parseAIOutput` tries the text as JSON before it looks for a fence, read
+  by lines: a body holding a code block must never be cut at its backticks.
+- A value replaces the form's only when `overlayAI` finds it usable
+  (`text.Line` or `text.Clean`, non-empty, a known type or option); a payload
+  with no usable value is a failure (`errAINoField`).
+- `Prompter.ComposeMessage` (`cmd/mergeflow`) gets the working tree that
+  commits: for a rebase whose source is in a linked worktree the staged merge
+  is there, not in the main tree.
+
+What only a terminal shows (the spinner, ctrl+c during the wait, the hint
+line) is checked by hand, with a scratch repository and
+`ai-cmd = "sh -c 'sleep 3; echo {\\\"subject\\\":\\\"from ai\\\"}'"`.
+
 ### Testing the spinner
 
 A step that waits on the remote, the forge or the tracker is wrapped in

@@ -2,8 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
@@ -206,4 +208,105 @@ func TestFormRunnerView(t *testing.T) {
 			t.Errorf("combined view width = %d, want <= %d (panel would be off-screen)", w, total)
 		}
 	})
+}
+
+// quits reports whether cmd ends the program. It is run with a deadline:
+// huh may answer a key with a command that blocks (a cursor blink).
+func quits(cmd tea.Cmd) bool {
+	if cmd == nil {
+		return false
+	}
+	ch := make(chan tea.Msg, 1)
+	go func() { ch <- cmd() }()
+	select {
+	case msg := <-ch:
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			return slices.ContainsFunc(batch, quits)
+		}
+		_, ok := msg.(tea.QuitMsg)
+
+		return ok
+	case <-time.After(200 * time.Millisecond):
+		return false
+	}
+}
+
+func TestFormRunner_AI(t *testing.T) {
+	t.Parallel()
+
+	ctrlG := tea.KeyMsg{Type: tea.KeyCtrlG}
+
+	t.Run("ctrl+g is left to the form when AI is off", func(t *testing.T) {
+		t.Parallel()
+
+		r := newTestRunner()
+		r.Init()
+		_, cmd := r.Update(ctrlG)
+
+		if r.WantAI() {
+			t.Error("WantAI() = true with AI off")
+		}
+		if r.form.State != huh.StateNormal {
+			t.Errorf("form state = %v, want normal", r.form.State)
+		}
+		// WantAI and the state do not tell a quit from a key left to huh.
+		if quits(cmd) {
+			t.Error("ctrl+g quits the form with AI off: it would be read as a submit")
+		}
+	})
+
+	t.Run("ctrl+g sets WantAI and quits when AI is on", func(t *testing.T) {
+		t.Parallel()
+
+		r := newTestRunner()
+		r.ai = true
+		r.Init()
+		model, cmd := r.Update(ctrlG)
+
+		if !r.WantAI() || r.WantHistory() {
+			t.Errorf("WantAI = %v, WantHistory = %v, want true, false", r.WantAI(), r.WantHistory())
+		}
+		if !quits(cmd) {
+			t.Error("ctrl+g does not quit the form")
+		}
+		if model != r {
+			t.Error("Update must return the same *FormRunner pointer")
+		}
+	})
+
+	t.Run("ctrl+r keeps its meaning with AI on", func(t *testing.T) {
+		t.Parallel()
+
+		r := newTestRunner()
+		r.ai = true
+		r.Init()
+		_, cmd := r.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+
+		if !r.WantHistory() || r.WantAI() || !quits(cmd) {
+			t.Errorf("WantHistory = %v, WantAI = %v, quits = %v", r.WantHistory(), r.WantAI(), quits(cmd))
+		}
+	})
+
+	for name, field := range map[string]func(*string) huh.Field{
+		"the text typed in an input before the key is in its value": func(v *string) huh.Field {
+			return huh.NewInput().Value(v)
+		},
+		"the text typed in a multiline field before the key is in its value": func(v *string) huh.Field {
+			return huh.NewText().Value(v)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var v string
+			r := &FormRunner{form: huh.NewForm(huh.NewGroup(field(&v))), ai: true}
+			r.Init() // an unfocused field drops the keys
+			r.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("half a subj")})
+			r.Update(ctrlG)
+
+			if v != "half a subj" || !r.WantAI() {
+				t.Errorf("value = %q, WantAI = %v", v, r.WantAI())
+			}
+		})
+	}
 }

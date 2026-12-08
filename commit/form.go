@@ -40,6 +40,7 @@ type historyStore interface {
 // formRunner is satisfied by *tui.FormRunner; tests return a stub from their runFormFunc.
 type formRunner interface {
 	WantHistory() bool
+	WantAI() bool
 }
 
 // runFormFunc runs a form: runTUIForm in production, a stub in tests, which
@@ -48,12 +49,18 @@ type formRunner interface {
 //
 // entries is the working-tree snapshot for the status panel (nil = no panel);
 // classifyFn reads the form's live (--all, --include-untracked) values so the
-// panel re-classifies as the user toggles either one.
-type runFormFunc func(form *huh.Form, entries []git.StatusEntry, classifyFn func() (bool, bool)) (formRunner, error)
+// panel re-classifies as the user toggles either one. ai makes ctrl+g end the
+// form: true for the commit form alone, never for the picker or the note,
+// where a quit reads as an answer.
+type runFormFunc func(
+	form *huh.Form, entries []git.StatusEntry, classifyFn func() (bool, bool), ai bool,
+) (formRunner, error)
 
 // runTUIForm is the runFormFunc of FillOutForm: the form on the terminal.
-func runTUIForm(form *huh.Form, entries []git.StatusEntry, classifyFn func() (bool, bool)) (formRunner, error) {
-	return tui.RunForm(form, entries, classifyFn)
+func runTUIForm(
+	form *huh.Form, entries []git.StatusEntry, classifyFn func() (bool, bool), ai bool,
+) (formRunner, error) {
+	return tui.RunForm(form, entries, classifyFn, ai) //nolint:wrapcheck // fillOutFormWith wraps it
 }
 
 // applyPayload clones items and sets each item's Value from payload (string values only).
@@ -128,7 +135,7 @@ func runHistoryPicker(ctx context.Context, run runFormFunc, tmplText string, hs 
 			Value(&selected),
 	))
 
-	_, runErr := run(pickerForm, nil, nil)
+	_, runErr := run(pickerForm, nil, nil, false)
 	if errors.Is(runErr, huh.ErrUserAborted) {
 		return nil, huh.ErrUserAborted
 	}
@@ -158,7 +165,7 @@ func showNoHistoryDialog(run runFormFunc) {
 			Description("No commit history yet.\n\nPress enter to continue."),
 	))
 
-	if _, err := run(dialog, nil, nil); err != nil && !errors.Is(err, huh.ErrUserAborted) {
+	if _, err := run(dialog, nil, nil, false); err != nil && !errors.Is(err, huh.ErrUserAborted) {
 		slog.Warn("could not show no-history dialog", "error", err)
 	}
 }
@@ -169,7 +176,12 @@ func showNoHistoryDialog(run runFormFunc) {
 // Exit conditions:
 //   - form completed → saves payload to history, assembles and returns the commit message.
 //   - ctrl+r         → shows history picker, then re-opens form (pre-filled or blank).
+//   - ctrl+g         → with [commit-message] ai-cmd set, that command writes the
+//     message and the form re-opens filled with it, on page one. Never a submit.
 //   - ctrl+c / esc   → returns ("", zero, huh.ErrUserAborted).
+//
+// src is the repository the commit is made in, for ctrl+g: nil turns the key
+// off, as an empty ai-cmd does.
 func FillOutForm(
 	ctx context.Context,
 	cfg *config.AppConfig,
@@ -177,11 +189,13 @@ func FillOutForm(
 	hs historyStore,
 	initialPrefill map[string]any,
 	entries []git.StatusEntry,
+	src aiSource,
 ) ([]byte, tui.CommitOption, error) {
-	return fillOutFormWith(ctx, runTUIForm, cfg, defaults, hs, initialPrefill, entries)
+	return fillOutFormWith(ctx, runTUIForm, cfg, defaults, hs, initialPrefill, entries, newAIFiller(src, cfg))
 }
 
-// fillOutFormWith is FillOutForm with the form runner as a parameter.
+// fillOutFormWith is FillOutForm with the form runner and the filler of
+// ctrl+g (nil: the key is off) as parameters.
 func fillOutFormWith(
 	ctx context.Context,
 	run runFormFunc,
@@ -190,11 +204,14 @@ func fillOutFormWith(
 	hs historyStore,
 	initialPrefill map[string]any,
 	entries []git.StatusEntry,
+	ai *aiFiller,
 ) ([]byte, tui.CommitOption, error) {
-	prefill := initialPrefill
+	// toggles is what the options page opens with: the caller's defaults,
+	// then what the user had set when a key reopened the form.
+	prefill, toggles := initialPrefill, defaults
 
 	for {
-		form, extractMsg, extractOpts := loadForm(cfg, defaults, prefill)
+		form, extractMsg, extractOpts := loadForm(cfg, toggles, prefill, ai != nil)
 
 		// classifyFn reads the form's live --all and --include-untracked values
 		// (the CommitOptionsGroup writes into the opts extractOpts returns), so
@@ -204,12 +221,26 @@ func fillOutFormWith(
 			o := extractOpts()
 
 			return o.All, o.IncludeUntracked
-		})
+		}, ai != nil)
 		if err != nil {
 			return nil, tui.CommitOption{}, fmt.Errorf("failed to run the form: %w", err)
 		}
 
+		if runner.WantAI() {
+			// Never a submit, whatever the state of the feature: the form
+			// reopens on page one with the answers and the toggles as they
+			// stand (Skip and MergeOnly are the caller's, extractOpts copies
+			// them), overlaid with the generated message when there is one.
+			prefill, toggles = extractMsg(), extractOpts()
+			if ai != nil {
+				prefill = ai.step(ctx, cfg, prefill, toggles)
+			}
+
+			continue
+		}
+
 		if runner.WantHistory() {
+			toggles = extractOpts() // they survive the detour too
 			prefill, err = runHistoryPicker(ctx, run, cfg.CommitMessage.Template, hs)
 			if errors.Is(err, errNoHistory) {
 				// Preserve current answers so re-opening the form is not destructive.
@@ -444,6 +475,7 @@ func loadForm(
 	cfg *config.AppConfig,
 	defaults tui.CommitOption,
 	prefill map[string]any,
+	ai bool,
 ) (form *huh.Form, extractMsg func() map[string]any, extractOpts func() tui.CommitOption) {
 	slog.Debug("message template", "template", cfg.CommitMessage.Template)
 
@@ -468,7 +500,7 @@ func loadForm(
 		return m
 	}
 
-	groups := []*huh.Group{tui.CommitMessageGroup(cfg.CommitTypes, items, &selectedType)}
+	groups := []*huh.Group{tui.CommitMessageGroup(cfg.CommitTypes, items, &selectedType, ai)}
 
 	opts := defaults
 	switch {

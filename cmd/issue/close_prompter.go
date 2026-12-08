@@ -39,8 +39,8 @@ type ClosePrompter interface {
 	// (after MergeSquash / MergeRebase+soft-reset / MergeNoFFNoCommit). The
 	// prefill is already populated with issue-derived type/scope and a
 	// strategy-specific subject. The returned tui.CommitOption is passed to
-	// git.Client.Commit verbatim.
-	ComposeMessage(ctx context.Context, prefill map[string]any) ([]byte, tui.CommitOption, error)
+	// git.Client.Commit verbatim. tree is the working tree that commits.
+	ComposeMessage(ctx context.Context, tree *git.Client, prefill map[string]any) ([]byte, tui.CommitOption, error)
 
 	// PickTrackerStatus is called only when a tracker is configured AND the
 	// merge succeeded. An empty return signals "no selection" — the caller

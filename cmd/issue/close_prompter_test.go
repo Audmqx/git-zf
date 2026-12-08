@@ -5,6 +5,7 @@ import (
 
 	"github.com/piprim/git-zf/branch"
 	commitpkg "github.com/piprim/git-zf/commit"
+	"github.com/piprim/git-zf/git"
 	"github.com/piprim/git-zf/tui"
 )
 
@@ -92,7 +93,9 @@ func (s *scriptedPrompter) ConfirmMerge(_ context.Context, _, _ string, _ commit
 	return s.Confirm, nil
 }
 
-func (s *scriptedPrompter) ComposeMessage(_ context.Context, prefill map[string]any) ([]byte, tui.CommitOption, error) {
+func (s *scriptedPrompter) ComposeMessage(
+	_ context.Context, _ *git.Client, prefill map[string]any,
+) ([]byte, tui.CommitOption, error) {
 	if s.MessageErr != nil {
 		return nil, tui.CommitOption{}, s.MessageErr
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/signal"
 	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -17,7 +18,8 @@ import (
 // region keeps everything else under it; otherwise it takes the alternate
 // screen.
 type session struct {
-	// mu guards active and inScreen. It is never held while a screen runs:
+	// mu guards active, inScreen, watching and interrupt. It is never held
+	// while a screen runs:
 	// the signal goroutine needs it.
 	mu    sync.Mutex
 	split bool
@@ -38,6 +40,11 @@ type session struct {
 	inScreen bool
 	// dying is set when a signal is ending the process.
 	dying bool
+	// watching is set once watchSignals took the signals of the process.
+	watching bool
+	// interrupt, when set, is what an interrupt does instead of ending the
+	// process: see interruptContext.
+	interrupt context.CancelFunc
 	// raise lets a signal do what it does to a process that does not catch
 	// it; stop suspends the process. Fields for the tests.
 	raise func(os.Signal)
@@ -97,6 +104,38 @@ func SplitActive() bool { return screen.splitActive() }
 // OutputHeight is the number of rows of the output band while the terminal
 // is split, 0 otherwise.
 func OutputHeight() int { return screen.outputHeight() }
+
+// InterruptContext returns a context that ctrl+c cancels instead of ending
+// the process, until release is called: for a wait on a command, between two
+// screens, that the user may give up without losing what they typed. One at a
+// time; release it before opening a form or a screen.
+func InterruptContext(ctx context.Context) (_ context.Context, release context.CancelFunc) {
+	return screen.interruptContext(ctx)
+}
+
+// interruptContext keeps one consumer of SIGINT: the watcher when it runs
+// (onSignal then calls the cancel instead of giving the terminal back and
+// re-raising), the context itself otherwise. Never both: a second
+// signal.Notify would get the signal on its own channel and the watcher could
+// still end the process.
+func (s *session) interruptContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.watching {
+		return signal.NotifyContext(ctx, os.Interrupt)
+	}
+
+	ictx, cancel := context.WithCancel(ctx)
+	s.interrupt = cancel
+
+	return ictx, func() {
+		s.mu.Lock()
+		s.interrupt = nil
+		s.mu.Unlock()
+		cancel()
+	}
+}
 
 func (s *session) write(seq string) { _, _ = io.WriteString(s.out, seq) }
 

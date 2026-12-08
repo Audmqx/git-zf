@@ -53,6 +53,11 @@ footer from ref-format and, for an issue of the repository, its title in the
 body, until --issue "". The type is not pre-filled. The setting is local to
 the clone and is kept only when the form is submitted.
 
+With [commit-message] ai-cmd set, ctrl+g in the form asks that command for a
+message and fills the form with it: it gets the diff the commit would record
+and prints one JSON object. What the form already holds is kept, and nothing
+is committed until the form is submitted.
+
 A push is proposed afterwards (--push / --no-push answer it), and after a
 push of a feature branch the forge may be offered a pull request.`
 	cmd := &cobra.Command{
@@ -136,7 +141,8 @@ func (c Commit) runE(cmd *cobra.Command, flags tui.CommitOption) error {
 	if c.fillForm != nil {
 		msg, opts, err = c.fillForm(cmd.Context(), c.appConfig, defaults, history, prefill, entries)
 	} else {
-		msg, opts, err = commitpkg.FillOutForm(cmd.Context(), c.appConfig, defaults, history, prefill, entries)
+		// client: the repository ctrl+g reads the diff from.
+		msg, opts, err = commitpkg.FillOutForm(cmd.Context(), c.appConfig, defaults, history, prefill, entries, client)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to fill form: %w", err)

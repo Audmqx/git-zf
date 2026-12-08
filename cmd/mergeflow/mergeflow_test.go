@@ -26,6 +26,9 @@ type scriptedMergePrompter struct {
 	MessageErr error
 
 	PickStrategyCalls int
+	// ComposeTree is the working tree ComposeMessage was given: the one the
+	// commit is made in.
+	ComposeTree *git.Client
 }
 
 func (s *scriptedMergePrompter) PickStrategy(context.Context) (commit.MergeStrategy, error) {
@@ -38,7 +41,10 @@ func (s *scriptedMergePrompter) ConfirmMerge(context.Context, string, string, co
 	return s.Confirm, nil
 }
 
-func (s *scriptedMergePrompter) ComposeMessage(context.Context, map[string]any) ([]byte, tui.CommitOption, error) {
+func (s *scriptedMergePrompter) ComposeMessage(
+	_ context.Context, tree *git.Client, _ map[string]any,
+) ([]byte, tui.CommitOption, error) {
+	s.ComposeTree = tree
 	if s.MessageErr != nil {
 		return nil, tui.CommitOption{}, s.MessageErr
 	}
@@ -236,6 +242,11 @@ func TestRun_Rebase(t *testing.T) {
 	t.Run("master fast-forwarded to the rebased commit", func(t *testing.T) {
 		if got := rig.headSubject(t, "master"); got != "chore: rebase feature into master" {
 			t.Fatalf("master HEAD subject = %q", got)
+		}
+	})
+	t.Run("the message is composed for the main tree, which commits", func(t *testing.T) {
+		if prompter.ComposeTree == nil || prompter.ComposeTree.WorkingTreeRoot() != rig.client.WorkingTreeRoot() {
+			t.Fatalf("ComposeTree = %v, want the main tree", prompter.ComposeTree)
 		}
 	})
 }

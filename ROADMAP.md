@@ -8,7 +8,6 @@
 
 ### New Feature
 
-
 ### AI assistance
 AI assistant. See https://github.com/rshdhere/vibecheck
 

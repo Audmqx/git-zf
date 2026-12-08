@@ -299,7 +299,7 @@ func (r *run) mergeDryRun(ctx context.Context, remoteBase string) error {
 func (r *run) composeAndCommit(
 	ctx context.Context, tree *git.Client, prefill map[string]any, strategy commit.MergeStrategy,
 ) error {
-	msg, opts, err := r.prompter.ComposeMessage(ctx, prefill)
+	msg, opts, err := r.prompter.ComposeMessage(ctx, tree, prefill)
 	if err != nil {
 		return err //nolint:wrapcheck // prompter already wraps
 	}

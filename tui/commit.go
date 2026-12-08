@@ -35,7 +35,10 @@ var (
 // CommitMessageGroup builds the first commit form group.
 // The type select is always first, populated from commitTypes and writing into selectedType.
 // Remaining fields come from items (scope, subject, body, footer).
-func CommitMessageGroup(commitTypes []config.CommitTypeOption, items []config.CommitItem, selectedType *string) *huh.Group {
+// ai adds the ctrl+g line to the hint: the form must then run with it on.
+func CommitMessageGroup(
+	commitTypes []config.CommitTypeOption, items []config.CommitItem, selectedType *string, ai bool,
+) *huh.Group {
 	requireValidator := func(s string) error {
 		if strings.TrimSpace(s) == "" {
 			return errors.New("required")
@@ -103,9 +106,11 @@ func CommitMessageGroup(commitTypes []config.CommitTypeOption, items []config.Co
 		}
 	}
 
-	msgFields = append(msgFields,
-		huh.NewNote().Description("ctrl+r  pick from history"),
-	)
+	hint := "ctrl+r  pick from history"
+	if ai {
+		hint += "\nctrl+g  write with AI"
+	}
+	msgFields = append(msgFields, huh.NewNote().Description(hint))
 
 	return huh.NewGroup(msgFields...)
 }

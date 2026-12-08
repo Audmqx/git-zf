@@ -11,8 +11,10 @@ import (
 // watchSignals keeps the terminal sane when the process is interrupted or
 // suspended between two screens, while a command has the terminal: a scroll
 // region left behind would break the operator's shell. While a screen runs
-// the terminal is raw and bubbletea handles what it gets.
+// the terminal is raw and bubbletea handles what it gets. The caller holds
+// s.mu.
 func (s *session) watchSignals() {
+	s.watching = true
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGHUP,
 		syscall.SIGTSTP, syscall.SIGCONT)
@@ -32,6 +34,13 @@ func (s *session) onSignal(sig os.Signal) {
 	switch sig {
 	case syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGHUP:
 		if s.inScreen {
+			return
+		}
+		// A wait the user may give up: the interrupt ends the wait, not the
+		// process. The three other signals still end it.
+		if sig == syscall.SIGINT && s.interrupt != nil {
+			s.interrupt()
+
 			return
 		}
 		s.dying = true // nothing opens or waits for a key from here on

@@ -110,6 +110,11 @@ func TestRun_Worktree_Squash(t *testing.T) {
 			t.Fatalf("master HEAD subject = %q", got)
 		}
 	})
+	t.Run("the message is composed for the main tree, which commits", func(t *testing.T) {
+		if prompter.ComposeTree == nil || prompter.ComposeTree.WorkingTreeRoot() != rig.client.WorkingTreeRoot() {
+			t.Fatalf("ComposeTree = %v, want the main tree", prompter.ComposeTree)
+		}
+	})
 	rig.assertWorktreeIntact(t)
 }
 
@@ -165,6 +170,16 @@ func TestRun_Worktree_Rebase(t *testing.T) {
 		}
 		if a, b := gitOut(t, rig.dir, "rev-parse", "master"), gitOut(t, rig.wtDir, "rev-parse", "feature"); a != b {
 			t.Fatalf("master %s != feature %s", a, b)
+		}
+	})
+	// The staged diff of the main tree is empty there: ctrl+g in the form
+	// would have nothing to describe.
+	t.Run("the message is composed for the linked worktree, which commits", func(t *testing.T) {
+		if prompter.ComposeTree == nil || prompter.ComposeTree.WorkingTreeRoot() != rig.src.WorkingTreeRoot() {
+			t.Fatalf("ComposeTree = %v, want the linked worktree", prompter.ComposeTree)
+		}
+		if rig.src.WorkingTreeRoot() == rig.client.WorkingTreeRoot() {
+			t.Fatal("the rig's worktree is the main tree")
 		}
 	})
 	rig.assertWorktreeIntact(t)

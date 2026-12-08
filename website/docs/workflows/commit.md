@@ -71,6 +71,37 @@ $ git config --local --unset-all branch.<name>.zf-issue
 `--issue` is refused on a detached HEAD and on a branch that already belongs
 to an issue.
 
+## Write the message with AI
+
+With a command set in `ai-cmd` under `[commit-message]`, the form shows one
+more hint line, `ctrl+g  write with AI`. The key works on both pages:
+
+1. git-zf computes the diff the commit would record, following the options
+   as they stand in the form (`--all`, `--amend`, `--include-untracked`);
+2. it gives the command an instruction, the fields of your form and that
+   diff, and waits for it;
+3. the form opens again on its first page, filled with the answer.
+
+The form is filled, never submitted: you read, correct and submit as usual.
+What the form already holds is kept wherever the answer has nothing usable
+for a field, the `Refs #12` footer of an issue branch included, and the
+command is told to keep it when it adds to a field. The options you had set
+on the second page are kept too.
+
+`ctrl+c` during the wait gives the form back with what you had typed. So
+does any failure (a command that fails or takes more than 120 seconds, an
+answer that is not the JSON object expected, nothing to describe), with one
+line saying why:
+
+```
+warning: ai: my-agent: exit status 1: not logged in
+```
+
+Without `ai-cmd` there is no hint line and `ctrl+g` does nothing. git-zf
+ships no command: the diff is sent wherever the one you configure sends it.
+See [`ai-cmd`](../reference/configuration.md#ai-cmd) for what the command
+gets and what it must print.
+
 ## After the commit
 
 A push is proposed. `--push` and `--no-push` answer it from the command

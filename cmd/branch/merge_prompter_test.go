@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/piprim/git-zf/commit"
+	"github.com/piprim/git-zf/git"
 	"github.com/piprim/git-zf/tui"
 )
 
@@ -41,7 +42,9 @@ func (s *scriptedMergePrompter) ConfirmMerge(context.Context, string, string, co
 	return s.Confirm, nil
 }
 
-func (s *scriptedMergePrompter) ComposeMessage(context.Context, map[string]any) ([]byte, tui.CommitOption, error) {
+func (s *scriptedMergePrompter) ComposeMessage(
+	context.Context, *git.Client, map[string]any,
+) ([]byte, tui.CommitOption, error) {
 	return s.Message, tui.CommitOption{}, nil
 }
 

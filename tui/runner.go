@@ -26,6 +26,10 @@ const (
 // sees it, and to render an optional read-only "Current Git Status" panel to
 // the right of the form.
 //
+// ctrl+g is intercepted too, but only when ai is set: the history picker and
+// the "no history" note run here as well, and a quit there, or on the commit
+// form with the feature off, would be read as a submit.
+//
 // The panel is recomputed on every render from a fixed working-tree snapshot
 // (entries) and the form's live (--all, --include-untracked) values
 // (classifyFn), so toggling either option re-classifies the panel in real
@@ -35,6 +39,8 @@ const (
 type FormRunner struct {
 	form         *huh.Form
 	wantHistory  bool
+	ai           bool // ctrl+g is caught
+	wantAI       bool
 	entries      []git.StatusEntry
 	classifyFn   func() (bool, bool)
 	reserveWidth int
@@ -43,6 +49,9 @@ type FormRunner struct {
 
 // WantHistory reports whether the user pressed ctrl+r during the form.
 func (r *FormRunner) WantHistory() bool { return r.wantHistory }
+
+// WantAI reports whether the user pressed ctrl+g during a form run with ai on.
+func (r *FormRunner) WantAI() bool { return r.wantAI }
 
 // hasPanel reports whether a status panel should be rendered alongside the form.
 func (r *FormRunner) hasPanel() bool { return len(r.entries) > 0 }
@@ -64,6 +73,11 @@ func (r *FormRunner) Init() tea.Cmd { return r.form.Init() }
 func (r *FormRunner) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok && key.String() == "ctrl+r" {
 		r.wantHistory = true
+
+		return r, tea.Quit
+	}
+	if key, ok := msg.(tea.KeyMsg); ok && r.ai && key.String() == "ctrl+g" {
+		r.wantAI = true
 
 		return r, tea.Quit
 	}
@@ -117,14 +131,18 @@ func (r *FormRunner) View() string {
 // RunForm runs form inside a bubbletea program. When entries is non-empty it
 // renders a live "Current Git Status" panel to the right of the form, whose
 // staged/unstaged split follows classifyFn (the form's live (--all, --include-untracked) values).
-// Returns (runner, nil) on normal completion or ctrl+r; call runner.WantHistory() to distinguish.
+// ai makes ctrl+g end the form too: pass true for the commit form alone, and
+// only when a command is configured for it.
+// Returns (runner, nil) on normal completion, ctrl+r or ctrl+g; call
+// runner.WantHistory() and runner.WantAI() to distinguish.
 // Returns (runner, huh.ErrUserAborted) on ctrl+c / esc.
-func RunForm(form *huh.Form, entries []git.StatusEntry, classifyFn func() (bool, bool)) (*FormRunner, error) {
+func RunForm(form *huh.Form, entries []git.StatusEntry, classifyFn func() (bool, bool), ai bool) (*FormRunner, error) {
 	form.SubmitCmd = tea.Quit
 	form.CancelCmd = tea.Quit
 
 	r := &FormRunner{
 		form:         form,
+		ai:           ai,
 		entries:      entries,
 		classifyFn:   classifyFn,
 		reserveWidth: StatusPanelReserveWidth(entries),
