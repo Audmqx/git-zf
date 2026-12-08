@@ -32,6 +32,7 @@ func initRepoOnDisk(t *testing.T, dir string) {
 	run("init", "--initial-branch=master")
 	run("config", "user.name", "Test User")
 	run("config", "user.email", "test@example.com")
+	run("config", "commit.gpgsign", "false")
 	run("commit", "--allow-empty", "-m", "chore: init")
 }
 
@@ -87,7 +88,7 @@ func TestIssueHintFromClient(t *testing.T) {
 		}
 	})
 
-	t.Run("returns zero hint gracefully when HEAD is unreadable (empty repo)", func(t *testing.T) {
+	t.Run("returns zero hint on an unborn branch with no key", func(t *testing.T) {
 		t.Parallel()
 
 		dir := t.TempDir()
@@ -104,7 +105,7 @@ func TestIssueHintFromClient(t *testing.T) {
 
 		hint := issueHintFromClient(t.Context(), client)
 		if hint.IssueID != "" || hint.BranchType != "" {
-			t.Errorf("expected zero IssueHint when HEAD unreadable, got %+v", hint)
+			t.Errorf("expected zero IssueHint on an unborn branch, got %+v", hint)
 		}
 	})
 }
